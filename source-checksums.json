@@ -1,0 +1,10 @@
+{
+  "files": {
+    "razermouse_driver.h": "4ab165d434a043a6907e9b982df74541972ede2bb839cd8c208a40e9ed47c309",
+    "razermouse_driver.c": "dfdb264c54216b6d77499be56f3ce03437afdbb667d77772c5d847770d1c224f",
+    "razerchromacommon.c": "eca92931371aa46e524d4ab415a5042ec49a6d6ff6ec8e761ac0ae1dfe2004c1",
+    "razercommon.h": "c9b2d5e85dddf6c5bf25d0aefed41f54c0227e43886eaaa23a4f842d270dafcf"
+  },
+  "retrieved_date": "2026-10-21",
+  "firmware_bin_sha256": "46a87a6067df4e7dfc5c66c5e3885a3622fb3e3f2b9aa39b12c2e9ae61b7279e"
+}
