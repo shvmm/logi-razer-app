@@ -68,8 +68,15 @@ MODELS = {
         # The mouse reports zone locations 1 "primary" and 2 "logo"; on a real
         # G502 HERO the primary zone is the DPI indicator lights.
         "zone_names": {1: "DPI lights", 2: "Logo"},
+        # Which of the profile's two lighting entries (bytes 208 and 219) each
+        # zone uses, by zone location. Measured on a real G502 HERO: the first
+        # entry drives the logo and the second the DPI lights, the opposite of
+        # the live zone numbers.
+        "led_slots": {2: 0, 1: 1},
         "led_note": "Two RGB zones: the DPI indicator lights (which the mouse calls its primary zone) "
-                    "and the G logo. Saved lighting lives in the active onboard profile; live lighting "
+                    "and the G logo. The three DPI lights, parallel tilted slats from large to small, show the active stage: "
+                    "1 large, 2 large and medium, 3 all three, 4 medium and small, 5 small (as seen "
+                    "on a real G502 HERO). Saved lighting lives in the active onboard profile; live lighting "
                     "lasts until the mouse is unplugged or another program (such as Windows Dynamic "
                     "Lighting) changes it.",
     },
@@ -739,7 +746,7 @@ class LogitechMouse:
         if zone is None:
             zone = next((z["index"] for z in zones if z["location"] == 2), zones[0]["index"] if zones else 0)
         if stored or not self.spec["lighting"]:
-            return decode_profile(self.read_profile()[1])["leds"][min(zone, 1)]
+            return decode_profile(self.read_profile()[1])["leds"][self._led_slot(zone)]
         return self.live_effect(zone)
 
     def get_brightness(self, stored=True, zone=None):
@@ -752,10 +759,30 @@ class LogitechMouse:
         p = decode_profile(self.read_profile()[1])
         for z in self.zones():
             item = {"index": z["index"], "name": z["name"], "location": z["location"],
-                    "saved": p["leds"][min(z["index"], 1)]}
+                    "saved": p["leds"][self._led_slot(z["index"])]}
             if self.spec["lighting"]:
                 item["live"] = self.live_effect(z["index"])
             out.append(item)
+        return out
+
+    def _led_slot(self, zone):
+        """The profile lighting entry (0 or 1) that a zone index uses."""
+        z = next((x for x in self.zones() if x["index"] == zone), None)
+        slots = self.spec.get("led_slots") or {}
+        if z is not None and z["location"] in slots:
+            return slots[z["location"]]
+        return min(zone, 1)
+
+    def _live_entries(self):
+        """Every zone's live lighting as profile entries, so it can be put back."""
+        if not self.spec["lighting"] or not self.has(LED):
+            return {}
+        out = {}
+        for z in self.zones():
+            try:
+                out[z["index"]] = bytes.fromhex(self.live_effect(z["index"])["raw_hex"])
+            except (HidppError, DeviceError, ValueError):
+                pass
         return out
 
     def _set_live(self, zone, entry):
@@ -793,7 +820,7 @@ class LogitechMouse:
         if persist:
             def mutate(d):
                 for z, entry in entries.items():
-                    at = 208 + 11 * min(z, 1)
+                    at = 208 + 11 * self._led_slot(z)
                     d[at:at + 11] = entry
             self.write_profile(mutate)
         for z, entry in entries.items():
@@ -818,7 +845,7 @@ class LogitechMouse:
         if persist:
             def mutate(d):
                 for z, entry in entries.items():
-                    at = 208 + 11 * min(z, 1)
+                    at = 208 + 11 * self._led_slot(z)
                     d[at:at + 11] = entry
             self.write_profile(mutate)
         for z, entry in entries.items():
@@ -858,6 +885,9 @@ class LogitechMouse:
         if bytes(data) == old:
             return False
         stage = self.current_stage_index()
+        # Writing the profile makes the mouse load the saved lighting into every
+        # zone. Note the live lighting first so a save doesn't change it.
+        live = self._live_entries()
         self.last_backup = self._save_backup(sector, old)
         self._write_sector(sector, data)
         check = self.read_sector(sector, len(data))
@@ -866,6 +896,11 @@ class LogitechMouse:
             raise DeviceError("The profile didn't read back as written, so the previous profile was "
                               "written back.")
         self._reload(stage)
+        for zone, entry in live.items():
+            try:
+                self._set_live(zone, entry)
+            except (HidppError, ValueError):
+                pass
         return True
 
     def _reload(self, stage=None):
@@ -1123,7 +1158,7 @@ class LogitechMouse:
                 row("DPI shift (sniper) stage", f"{p['shift_stage']}" if p["shift_stage"] else "(none)"),
             ]
             for i, led in enumerate(p["leds"]):
-                zone = next((z for z in zones or [] if z["index"] == i), None)
+                zone = next((z for z in zones or [] if self._led_slot(z["index"]) == i), None)
                 if zone or i == 0:
                     label = f"{led_label}: {zone['name']}" if zone and self.spec["lighting"] else \
                         (led_label if i == 0 else f"Second {led_label.lower()}")
@@ -1407,6 +1442,20 @@ class DemoDevice:
         self.stage = min(p["default_stage"] - 1, len(p["stages"]) - 1)
         self.dpi = p["stages"][self.stage]
 
+    def _load_saved_leds(self):
+        # The real G502 loads both saved lighting entries into the zones when a
+        # profile write ends, the first entry into the logo.
+        info, zones = self.data["led"]
+        slots = model_spec(self.device).get("led_slots") or {}
+        raw = self.sectors[1]
+        for z, (zone_hex, effects) in enumerate(zones):
+            location = int.from_bytes(bytes.fromhex(zone_hex)[1:3], "big")
+            at = 208 + 11 * slots.get(location, min(z, 1))
+            entry = raw[at:at + 11]
+            index = next((k for k, e in enumerate(effects)
+                          if int.from_bytes(bytes.fromhex(e)[2:4], "big") & 0xFF == entry[0]), 0)
+            self.live[z] = bytes([z, index]) + bytes(entry[1:11])
+
     def _feature(self, idx, fn, a):
         d = self.data
         fid = self.features[idx] if idx < len(self.features) else None
@@ -1473,6 +1522,8 @@ class DemoDevice:
                 sector, size, data = self.write
                 self.sectors[sector] = bytearray(data[:size])
                 self.write = None
+                if self.device == "g502" and sector == 1:
+                    self._load_saved_leds()
                 return b""
             if fn == 11:
                 return bytes([self.stage])

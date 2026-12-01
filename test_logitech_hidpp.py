@@ -163,6 +163,26 @@ class G502(unittest.TestCase):
         self.assertEqual(self.m.live_effect(1)["intensity"], 40)
         self.assertTrue(p["crc_ok"])
 
+    def test_saving_one_zone_leaves_the_other(self):
+        # On a real G502 HERO the profile's first lighting entry drives the logo
+        # (zone 1) and the second the DPI lights (zone 0), and a profile write
+        # loads both into the zones.
+        self.m.apply_lighting("static", [(255, 0, 0)], zone=0, persist=False)
+        self.m.apply_lighting("off", [], zone=1, persist=True)
+        p = lg.decode_profile(self.m.read_profile()[1])
+        self.assertEqual(p["leds"][0]["effect"], "off")
+        self.assertEqual(p["leds"][1]["effect"], "spectrum")
+        self.assertEqual(self.m.live_effect(0)["colours"], ["#ff0000"])
+        self.assertEqual(self.m.live_effect(1)["effect"], "off")
+        saved = {z["name"]: z["saved"]["effect"] for z in self.m.lighting_zones()}
+        self.assertEqual(saved, {"DPI lights": "spectrum", "Logo": "off"})
+
+    def test_other_saves_keep_live_lighting(self):
+        self.m.apply_lighting("static", [(0, 255, 0)], zone="all", persist=False)
+        self.m.set_dpi(1600, persist=True)
+        for z in (0, 1):
+            self.assertEqual(self.m.live_effect(z)["colours"], ["#00ff00"])
+
     def test_lighting_validation(self):
         with self.assertRaises(ValueError):
             self.m.apply_lighting("reactive", [(1, 2, 3)])
