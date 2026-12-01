@@ -37,6 +37,20 @@ class Mouse(unittest.TestCase):
     def setUp(self):
         self.m = mouse()
 
+    def test_set_button_g304(self):
+        names = [b["name"] for b in self.m.snapshot()["buttons"]]
+        self.assertEqual(names[5], "DPI button")
+        buttons = self.m.set_button(5, {"type": "key", "modifiers": 1, "usage": 0x06})
+        self.assertEqual(buttons[5]["normal"]["text"], "Key Ctrl+C")
+        self.assertEqual(buttons[5]["factory"]["text"], "DPI cycle")
+        # Special functions copy the filler of the mouse's factory profile:
+        # 00 00 on a real G304.
+        buttons = self.m.set_button(3, {"type": "special", "code": 3})
+        self.assertEqual(buttons[3]["normal"]["raw"], "90 03 00 00")
+        self.assertIn([12, "Show battery level"], self.m.snapshot()["binding_tables"]["specials"])
+        self.m.set_button(5, {"type": "default"})
+        self.assertEqual(self.m.get_buttons()[5]["normal"]["raw"], "90 05 00 00")
+
     def test_snapshot(self):
         s = self.m.snapshot()
         self.assertEqual(s["errors"], {})
@@ -183,6 +197,57 @@ class G502(unittest.TestCase):
         for z in (0, 1):
             self.assertEqual(self.m.live_effect(z)["colours"], ["#00ff00"])
 
+    def test_button_bindings_encode_and_decode(self):
+        cases = [({"type": "key", "modifiers": 1, "usage": 0x06}, "80020106", "Key Ctrl+C"),
+                 ({"type": "key", "modifiers": 0x12, "usage": 0}, "80021200", "Key Shift+Right Ctrl"),
+                 ({"type": "mouse", "mask": 8}, "80010008", "Back"),
+                 ({"type": "media", "usage": 0xE9}, "800300e9", "Volume up"),
+                 ({"type": "special", "code": 3}, "90030000", "DPI up"),
+                 ({"type": "disabled"}, "ffffffff", "Not assigned")]
+        for spec, raw, text in cases:
+            b = lg.encode_binding(spec)
+            self.assertEqual(b.hex(), raw)
+            self.assertEqual(lg.decode_binding(b)["text"], text)
+            self.assertEqual(lg.binding_spec(b), spec)
+        for bad in ({"type": "key", "modifiers": 0, "usage": 0}, {"type": "mouse", "mask": 3},
+                    {"type": "media", "usage": 1}, {"type": "special", "code": 99}, {"type": "macro"},
+                    {"type": "key", "modifiers": 1, "usage": True}):
+            with self.assertRaises(ValueError):
+                lg.encode_binding(bad)
+
+    def test_set_button(self):
+        names = [b["name"] for b in self.m.get_buttons()]
+        self.assertEqual(len(names), 11)
+        self.assertEqual(names[7], "G8 (next to the left button)")
+        before = self.m.read_profile()[1]
+        buttons = self.m.set_button(3, {"type": "key", "modifiers": 1, "usage": 0x06})
+        self.assertEqual(buttons[3]["normal"]["text"], "Key Ctrl+C")
+        self.assertEqual(buttons[3]["factory"]["text"], "Back")
+        after = self.m.read_profile()[1]
+        # Only that button's 4 bytes and the checksum changed.
+        diff = [i for i in range(len(after)) if after[i] != before[i]]
+        self.assertTrue(set(diff) <= {32 + 12, 33 + 12, 34 + 12, 35 + 12, len(after) - 2, len(after) - 1})
+        self.assertTrue(lg.decode_profile(after)["crc_ok"])
+        # Special functions get ff ff after the code, as in a real G502's factory profile.
+        self.assertEqual(self.m.set_button(9, {"type": "special", "code": 4})[9]["normal"]["raw"], "90 04 ff ff")
+        # G-Shift layer, then back to factory on both.
+        buttons = self.m.set_button(3, {"type": "media", "usage": 0xCD}, layer="gshift")
+        self.assertEqual(buttons[3]["gshift"]["text"], "Play/pause")
+        self.m.set_button(3, {"type": "default"})
+        self.assertEqual(self.m.get_buttons()[3]["normal"]["text"], "Back")
+        with self.assertRaises(ValueError):
+            self.m.set_button(3, {"type": "disabled"}, persist=False)
+        with self.assertRaises(ValueError):
+            self.m.set_button(11, {"type": "disabled"})
+
+    def test_set_button_keeps_a_left_click(self):
+        with self.assertRaises(ValueError):
+            self.m.set_button(0, {"type": "mouse", "mask": 2})
+        self.m.set_button(3, {"type": "mouse", "mask": 1})
+        self.assertEqual(self.m.set_button(0, {"type": "mouse", "mask": 2})[0]["normal"]["text"], "Right click")
+        self.m.set_button(3, {"type": "disabled"}, allow_no_left_click=True)
+        self.assertFalse(any(b["normal"]["text"] == "Left click" for b in self.m.get_buttons()))
+
     def test_lighting_validation(self):
         with self.assertRaises(ValueError):
             self.m.apply_lighting("reactive", [(1, 2, 3)])
@@ -233,6 +298,20 @@ class WebHelper(unittest.TestCase):
         led = c.run(web.action_for("/api/lighting", {"effect": "spectrum", "colors": [], "zone": 0,
                                                        "period_ms": 5000, "persist": False}))
         self.assertEqual((led["effect"], led["period_ms"]), ("spectrum", 5000))
+        self.assertEqual([z["live"]["effect"] for z in led["zones"]], ["spectrum", "static"])
+        # Brightness on both zones reads back from the one it applies to, even
+        # when the logo is static.
+        bright = c.run(web.action_for("/api/brightness", {"percent": 30, "zone": "all", "persist": False}))
+        self.assertEqual(bright["readback"], 30)
+        self.assertEqual([z["live"].get("intensity") for z in bright["zones"]], [30, None])
+        state = c.run(lambda m: m.snapshot())
+        self.assertEqual(len(state["buttons"]), 11)
+        self.assertIn([6, "C"], state["binding_tables"]["keys"])
+        out = c.run(web.action_for("/api/button", {"index": 4, "binding": {"type": "key", "modifiers": 1,
+                                                                             "usage": 6}}))
+        self.assertEqual(out["buttons"][4]["normal"]["text"], "Key Ctrl+C")
+        with self.assertRaises(ValueError):
+            c.run(web.action_for("/api/button", {"index": 4, "binding": {"type": "disabled"}, "persist": False}))
         stages = c.run(web.action_for("/api/stages", {"stages": [800, 1600], "active": 1, "shift": 2}))
         self.assertEqual(stages["shift"], 2)
         self.assertEqual(c.diagnostics()["device"]["key"], "g502")

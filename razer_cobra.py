@@ -555,22 +555,27 @@ class Cobra:
             raise ValueError("Wave direction must be 0, 1 or 2")
         self._ext_effect(4, 6, bytes([direction, 0x28, 0]), led, persist=persist)
 
-    def set_brightness(self, percent, classic=False, *, led="logo", persist=True):
+    def set_brightness(self, percent=None, classic=False, *, led="logo", persist=True, level=None):
+        """Set brightness in percent, or with level= in the mouse's own steps (0-255)."""
         self._no_classic(classic)
-        if not isinstance(percent, (int, float)) or isinstance(percent, bool) or not 0 <= percent <= 100:
-            raise ValueError("Brightness must be 0-100 percent")
-        value = int(percent * 255 / 100 + 0.5)
+        if level is not None:
+            value = _byte(level, "Brightness level")
+        else:
+            if not isinstance(percent, (int, float)) or isinstance(percent, bool) or not 0 <= percent <= 100:
+                raise ValueError("Brightness must be 0-100 percent")
+            value = int(percent * 255 / 100 + 0.5)
         for zone in self._zones(led):
             self._send(0x0F, 4, bytes([int(persist), zone, value]))
         return value
 
-    def get_brightness(self, *, led="logo", stored=True):
+    def get_brightness(self, *, led="logo", stored=True, raw=False):
+        """Brightness in percent, or with raw=True in the mouse's own steps (0-255)."""
         zones = self._zones(led)
         if len(zones) != 1:
-            return {name: self.get_brightness(led=name, stored=stored) for name in LED_IDS}
+            return {name: self.get_brightness(led=name, stored=stored, raw=raw) for name in LED_IDS}
         r = self._send(0x0F, 0x84, bytes([int(stored), zones[0]]), size=3,
                        read_only=True, min_args=3)
-        return round(r[10] * 100 / 255)
+        return r[10] if raw else round(r[10] * 100 / 255)
 
     def get_effect(self, *, led="logo", stored=True):
         zones = self._zones(led)
@@ -593,7 +598,8 @@ class Cobra:
                   "usb_id": usb_id(self.device), "errors": {}}
         getters = {"firmware": self.firmware, "dpi": self.get_dpi,
                    "polling_hz": self.get_poll, "dpi_stages": self.get_stage_details,
-                   "brightness_percent": self.get_brightness, "lighting": self.get_effect}
+                   "brightness_percent": self.get_brightness,
+                   "brightness_level": lambda: self.get_brightness(raw=True), "lighting": self.get_effect}
         if include_serial:
             getters["serial"] = self.serial
         for name, getter in getters.items():

@@ -20,7 +20,7 @@ For the Razer mice it has the same controls as the desktop GUI:
 - DPI stages (up to 5, with the active stage selectable).
 - Polling rate.
 - Logo lighting: static, breathing (random, one or two colours), spectrum, reactive and off.
-- Brightness.
+- Brightness in the mouse's own 256 steps, shown as `level/255` with the rounded percentage.
 - An Info tab with everything the mouse and its USB descriptors report, and a **Copy all details** button:
   - Saved and active copies of DPI, stages, lighting and brightness.
   - Both firmware getters and the device mode.
@@ -41,7 +41,7 @@ Both Logitech mice get the same tabs, adjusted to what each can do:
 | DPI (one value for both axes) | 200–12000, steps of 50 | 100–25600, steps of 50 |
 | DPI stages | up to 5 | up to 5, plus a **sniper stage** used while a button set to DPI shift is held |
 | Polling rate | 125, 250, 500, 1000 Hz | 125, 250, 500, 1000 Hz |
-| Lighting | none (status LED, see below) | two RGB zones, the **DPI lights** and the **G logo**: static, breathing, colour cycle or off, with a 1–20 s period and brightness for breathing and colour cycle |
+| Lighting | none (status LED, see below) | two RGB zones, the **DPI lights** and the **G logo**: static, breathing, colour cycle or off, with a 1–20 s period and brightness (100 steps, shown as `level/100`) for breathing and colour cycle |
 | Onboard profiles | 1 | 5 (only the active one is changed here) |
 | Programmable buttons | 6 | 11 |
 | Battery | 1 AA, level shown on the left panel | wired |
@@ -49,6 +49,8 @@ Both Logitech mice get the same tabs, adjusted to what each can do:
 **G304 lighting.** The G304's LED is a status light. It shows the DPI stage in a fixed colour (1 yellow, 2 white, 3 red, 4 pink/purple, 5 blue) and glows blue for a while at power-on. The page shows each stage's colour next to it, and the mouse picture on the left glows in the active stage's colour. The firmware lists colour effects and the profile has lighting entries, but writing them changed nothing visible, so the G304 has no Lighting tab and the Info tab shows those entries read-only.
 
 **G502 lighting.** Choose **Both**, **DPI lights** or **Logo** above the effect. The three DPI lights, parallel tilted slats from large to small, show the active stage: stage 1 lights the large one, 2 large and medium, 3 all three, 4 medium and small, 5 only the small one. The firmware sets this pattern; the zone's lighting only sets the colour. The Stages tab shows each stage's pattern next to it, in the DPI lights' current colour. The mouse calls the DPI-light zone "primary"; which zone is which was confirmed by eye on a real G502 HERO. Without saving, a change lasts until the mouse is unplugged. With saving, it's also stored in the active profile. Writing a profile makes the G502 reload both zones' saved lighting, so after every save (lighting, DPI, stages or polling rate) the app puts back the lighting you had. A zone's lighting is stored in its own slot. On the G502 the profile's first lighting entry is the logo's and the second is the DPI lights', the opposite of the mouse's zone numbers. Windows Dynamic Lighting (`logi_lamparray_service`) can take the G502's lights over. If your settings don't stick, turn the G502 off under Settings > Personalization > Dynamic Lighting.
+
+**Buttons (G304 and G502).** The **Buttons** tab lists what each button (6 on the G304, 11 on the G502) does in the active profile, next to its factory function, for the normal layer and the G-Shift layer. **Change** loads a button into the editor. You can assign a key combination: click the box and press it (for example Ctrl+C), or tick the modifiers and pick the key for combinations Windows keeps to itself, such as Win+L. You can also assign a mouse button, a media key, a DPI or profile function, Disabled or the factory assignment. Assignments live only in the onboard profile, so saving must be on, and the old profile is copied to `g304-backups` or `g502-backups` first. DPI and profile functions are written with the same filler bytes the mouse's own factory profile uses. A change that would leave no button doing a left click asks for confirmation. Macros are shown but not edited.
 
 **Info tab.** It lists everything the mouse (and, for the G304, its receiver) reports:
 

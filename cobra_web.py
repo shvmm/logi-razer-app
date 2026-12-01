@@ -47,7 +47,8 @@ try:
 except ImportError as exc:  # pragma: no cover - explained to the user at start-up
     sys.exit(f"razer_cobra.py and logitech_hidpp.py must be in the same folder as cobra_web.py ({exc})")
 
-VERSION = "1.3.0"
+VERSION = "1.4"
+REPO_URL = "https://github.com/shvmm/logi-razer-app"
 
 # Every mouse the page offers. The Razer mice share razer_cobra.py; the G304
 # speaks Logitech's HID++ through its receiver.
@@ -440,22 +441,55 @@ def action_for(path, body):
             if getattr(m, "family", "razer") == "hidpp":
                 # The G502 has two zones; the G304 refuses (its LED is a status light).
                 m.apply_lighting(effect, rgb, zone=zone, period_ms=period, persist=persist)
-                return m.get_effect(stored=False, zone=None if zone == "all" else zone)
+                out = m.get_effect(stored=False, zone=None if zone == "all" else zone)
+                # Every zone's live and saved lighting, so the page shows what
+                # the mouse now reports for both.
+                out["zones"] = m.lighting_zones()
+                return out
             rc.apply_lighting(m, effect, rgb, speed=speed, persist=persist)
             return m.get_effect(stored=persist)
         return work
 
     if path == "/api/brightness":
-        percent = _int(body.get("percent"), "Brightness")
+        # "level" is in the mouse's own steps (Razer 0-255, Logitech 1-100);
+        # "percent" is kept for older pages and scripts.
+        level = None if body.get("level") is None else _int(body.get("level"), "Brightness level")
+        percent = None if level is not None else _int(body.get("percent"), "Brightness")
         zone = _zone(body)
         persist = _persist(body)
 
         def work(m):
             if getattr(m, "family", "razer") == "hidpp":
-                m.set_brightness(percent, zone=zone, persist=persist)
-                return {"readback": m.get_brightness(stored=False, zone=None if zone == "all" else zone)}
-            m.set_brightness(percent, persist=persist)
-            return {"readback": m.get_brightness(stored=persist)}
+                m.set_brightness(level if level is not None else percent, zone=zone, persist=persist)
+                zones = m.lighting_zones()
+                # Read back from a zone the brightness applies to; with "all",
+                # the logo may be static or off while the DPI lights breathe.
+                hit = [z["live"] for z in zones if (zone == "all" or z["index"] == zone)
+                       and z["live"]["effect"] in ("breathing", "spectrum")]
+                value = hit[0]["intensity"] if hit else None
+                return {"readback": value, "level": value, "zones": zones}
+            if level is not None:
+                m.set_brightness(level=level, persist=persist)
+            else:
+                m.set_brightness(percent, persist=persist)
+            return {"readback": m.get_brightness(stored=persist),
+                    "level": m.get_brightness(stored=persist, raw=True)}
+        return work
+
+    if path == "/api/button":
+        index = _int(body.get("index"), "Button")
+        layer = body.get("layer", "normal")
+        binding = body.get("binding")
+        if not isinstance(binding, dict):
+            raise ValueError("binding must be an object")
+        persist = _persist(body)
+        allow = body.get("allow_no_left_click") is True
+
+        def work(m):
+            if not hasattr(m, "set_button"):
+                raise ValueError("This page doesn't change this mouse's buttons.")
+            return {"buttons": m.set_button(index, binding, layer=layer, persist=persist,
+                                            allow_no_left_click=allow)}
         return work
 
     if path in ("/api/state", "/api/reconnect"):
@@ -529,7 +563,8 @@ def make_handler(controller, token, port, verbose=False):
             url = urlparse(self.path)
             if url.path in ("/", "/index.html"):
                 try:
-                    html = PAGE.read_text(encoding="utf-8").replace(TOKEN_PLACEHOLDER, token)
+                    html = (PAGE.read_text(encoding="utf-8").replace(TOKEN_PLACEHOLDER, token)
+                            .replace("__COBRA_VERSION__", VERSION).replace("__COBRA_REPO__", REPO_URL))
                 except OSError:
                     self._send(HTTPStatus.INTERNAL_SERVER_ERROR,
                                "cobra_web.html must be in the same folder as cobra_web.py",

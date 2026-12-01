@@ -54,7 +54,7 @@ RECEIVER_PIDS = {0xC539: "LIGHTSPEED receiver", 0xC53F: "LIGHTSPEED receiver"}
 MODELS = {
     "g304": {
         "name": "Logitech G304 LIGHTSPEED", "transport": "receiver", "usb_pids": RECEIVER_PIDS,
-        "wpids": {0x4074: "G304 / G305"}, "lighting": False,
+        "wpids": {0x4074: "G304 / G305"}, "lighting": False, "remap": True,
         "button_names": ["Left button", "Right button", "Wheel click", "Back (side)", "Forward (side)",
                          "DPI button"],
         "led_note": "The G304's LED is a status light. It shows the DPI stage in a fixed colour "
@@ -64,7 +64,14 @@ MODELS = {
     },
     "g502": {
         "name": "Logitech G502 HERO", "transport": "usb", "usb_pids": {0xC08B: "G502 HERO"},
-        "lighting": True, "button_names": None,
+        "lighting": True, "remap": True,
+        # Profile button order, named by the label printed on the mouse. The
+        # factory function of each (read from the mouse's factory profile) is
+        # shown next to it, so each is easy to find.
+        "button_names": ["Left button", "Right button", "Wheel click", "G4 (thumb)", "G5 (thumb)",
+                         "G6 (thumb, sniper)", "G7 (next to the left button)",
+                         "G8 (next to the left button)", "G9 (top)", "Wheel tilt right",
+                         "Wheel tilt left"],
         # The mouse reports zone locations 1 "primary" and 2 "logo"; on a real
         # G502 HERO the primary zone is the DPI indicator lights.
         "zone_names": {1: "DPI lights", 2: "Logo"},
@@ -135,9 +142,20 @@ KEYS = {**{0x04 + i: chr(ord("A") + i) for i in range(26)},
         0x37: ".", 0x38: "/", 0x39: "Caps Lock", **{0x3A + i: f"F{i + 1}" for i in range(12)},
         0x46: "Print Screen", 0x47: "Scroll Lock", 0x48: "Pause", 0x49: "Insert", 0x4A: "Home",
         0x4B: "Page Up", 0x4C: "Delete", 0x4D: "End", 0x4E: "Page Down", 0x4F: "Right arrow",
-        0x50: "Left arrow", 0x51: "Down arrow", 0x52: "Up arrow"}
+        0x50: "Left arrow", 0x51: "Down arrow", 0x52: "Up arrow", 0x53: "Num Lock",
+        0x54: "Numpad /", 0x55: "Numpad *", 0x56: "Numpad -", 0x57: "Numpad +", 0x58: "Numpad Enter",
+        **{0x59 + i: f"Numpad {i + 1}" for i in range(9)}, 0x62: "Numpad 0", 0x63: "Numpad .",
+        0x64: "\\ (ISO)", 0x65: "Menu", **{0x68 + i: f"F{i + 13}" for i in range(12)}}
 CONSUMER = {0x00E9: "Volume up", 0x00EA: "Volume down", 0x00E2: "Mute", 0x00CD: "Play/pause",
-            0x00B5: "Next track", 0x00B6: "Previous track", 0x00B7: "Stop"}
+            0x00B5: "Next track", 0x00B6: "Previous track", 0x00B7: "Stop",
+            0x0183: "Media player", 0x018A: "Email", 0x0192: "Calculator", 0x0194: "File explorer",
+            0x0221: "Search", 0x0223: "Browser home", 0x0224: "Browser back",
+            0x0225: "Browser forward", 0x0227: "Browser refresh", 0x022A: "Browser favourites",
+            0x006F: "Screen brightness up", 0x0070: "Screen brightness down"}
+# Mouse button masks the page offers, and the special functions it offers
+# (G-Shift and the profile functions are kept; "Show battery level" is for
+# wireless mice).
+BINDING_TYPES = ("key", "mouse", "media", "special", "disabled", "default")
 LED_MODES = {0x00: "off", 0x01: "static", 0x03: "spectrum", 0x0A: "breathing"}
 LED_EFFECT_IDS = {0x0000: "Off", 0x0001: "Static colour", 0x0002: "Pulse", 0x0003: "Colour cycle",
                   0x0008: "Boot", 0x0009: "Demo", 0x000A: "Breathing", 0x000B: "Ripple"}
@@ -341,6 +359,64 @@ def decode_binding(b):
     if b[0] == 0x80 and b[1] == 0x00:
         return {"text": "Disabled", "raw": raw}
     return {"text": "Unknown binding", "raw": raw}
+
+
+def encode_binding(spec):
+    """The 4 profile bytes for a binding the page describes as a dict:
+    {"type": "key", "modifiers": 0-255, "usage": HID key} (e.g. Ctrl+C is
+    modifiers 1, usage 0x06), {"type": "mouse", "mask": 1}, {"type": "media",
+    "usage": 0xE9}, {"type": "special", "code": 3} or {"type": "disabled"}."""
+    if not isinstance(spec, dict):
+        raise ValueError("binding must be an object")
+    kind = spec.get("type")
+
+    def num(key, low, high):
+        value = spec.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise ValueError(f"{key} must be a whole number from {low} to {high}")
+        return value
+    if kind == "key":
+        mods, usage = num("modifiers", 0, 0xFF), num("usage", 0, 0xFF)
+        if usage and usage not in KEYS:
+            raise ValueError(f"Key {usage:#04x} isn't one this page knows.")
+        if not mods and not usage:
+            raise ValueError("Choose a key, a modifier, or both.")
+        return bytes([0x80, 0x02, mods, usage])
+    if kind == "mouse":
+        mask = num("mask", 1, 0xFFFF)
+        if mask not in MOUSE_BUTTONS:
+            raise ValueError("Choose left, right, middle, back or forward.")
+        return bytes([0x80, 0x01]) + mask.to_bytes(2, "big")
+    if kind == "media":
+        usage = num("usage", 1, 0xFFFF)
+        if usage not in CONSUMER:
+            raise ValueError("That media key isn't one this page knows.")
+        return bytes([0x80, 0x03]) + usage.to_bytes(2, "big")
+    if kind == "special":
+        code = num("code", 1, 0xFF)
+        if code not in SPECIALS:
+            raise ValueError("That function isn't one this page knows.")
+        return bytes([0x90, code, 0x00, 0x00])
+    if kind == "disabled":
+        # The same bytes the factory profile uses for buttons with no function.
+        return b"\xff\xff\xff\xff"
+    raise ValueError(f"binding type must be one of {', '.join(BINDING_TYPES)}")
+
+
+def binding_spec(b):
+    """The page's dict form of 4 profile bytes, when it is one the page can edit."""
+    b = bytes(b)
+    if b == b"\xff\xff\xff\xff":
+        return {"type": "disabled"}
+    if b[0] == 0x80 and b[1] == 0x01:
+        return {"type": "mouse", "mask": int.from_bytes(b[2:4], "big")}
+    if b[0] == 0x80 and b[1] == 0x02:
+        return {"type": "key", "modifiers": b[2], "usage": b[3]}
+    if b[0] == 0x80 and b[1] == 0x03:
+        return {"type": "media", "usage": int.from_bytes(b[2:4], "big")}
+    if b[0] == 0x90:
+        return {"type": "special", "code": b[1]}
+    return None
 
 
 def decode_led(entry):
@@ -989,6 +1065,74 @@ class LogitechMouse:
                              "changes to the mouse's memory\" to change it.")
         self.write_profile(lambda d: d.__setitem__(0, 1000 // hz))
 
+    # ---- button assignments ----
+    def _rom_profile(self, size):
+        current = self.current_profile()
+        return self.read_sector(0x0100 + (current if current and current < 0x0100 else 1), size)
+
+    def get_buttons(self):
+        """Every button's assignment in the active profile, normal and G-Shift
+        layers, next to the factory assignment."""
+        count = self.onboard_info()["buttons"]
+        _, raw = self.read_profile()
+        try:
+            rom = self._rom_profile(len(raw))
+        except (HidppError, DeviceError):
+            rom = None
+        names = self.spec.get("button_names") or []
+        out = []
+        for i in range(count):
+            normal, shifted = raw[32 + 4 * i:36 + 4 * i], raw[96 + 4 * i:100 + 4 * i]
+            item = {"index": i, "name": names[i] if i < len(names) else f"Button {i + 1}",
+                    "normal": dict(decode_binding(normal), spec=binding_spec(normal)),
+                    "gshift": dict(decode_binding(shifted), spec=binding_spec(shifted))}
+            if rom:
+                item["factory"] = decode_binding(rom[32 + 4 * i:36 + 4 * i])
+                item["factory_gshift"] = decode_binding(rom[96 + 4 * i:100 + 4 * i])
+            out.append(item)
+        return out
+
+    def set_button(self, index, binding, *, layer="normal", persist=True, allow_no_left_click=False):
+        """Assign a button in the active onboard profile. binding is a dict for
+        encode_binding, or {"type": "default"} for the factory assignment."""
+        if not self.spec.get("remap"):
+            raise ValueError("This page doesn't change this mouse's buttons.")
+        if not persist:
+            raise ValueError("Button assignments exist only in the mouse's onboard memory. Tick "
+                             "\"Save changes to the mouse's memory\" to change them.")
+        count = self.onboard_info()["buttons"]
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < count:
+            raise ValueError(f"Button must be 0 to {count - 1}.")
+        if layer not in ("normal", "gshift"):
+            raise ValueError("layer must be normal or gshift")
+        at = (32 if layer == "normal" else 96) + 4 * index
+        _, raw = self.read_profile()
+        try:
+            rom = bytes(self._rom_profile(len(raw)))
+        except (HidppError, DeviceError):
+            rom = None
+        if isinstance(binding, dict) and binding.get("type") == "default":
+            if rom is None:
+                raise DeviceError("The factory profile couldn't be read.")
+            entry = rom[at:at + 4]
+        else:
+            entry = encode_binding(binding)
+            if entry[0] == 0x90 and rom:
+                # Special functions: use the filler bytes the mouse's own factory
+                # profile uses after the code (00 00 on some mice, ff ff on others).
+                pads = {rom[32 + 4 * i + 2:32 + 4 * i + 4] for i in range(count) if rom[32 + 4 * i] == 0x90}
+                if len(pads) == 1:
+                    entry = entry[:2] + pads.pop()
+        if layer == "normal" and not allow_no_left_click:
+            _, raw = self.read_profile()
+            after = bytearray(raw)
+            after[at:at + 4] = entry
+            if not any(after[32 + 4 * i:34 + 4 * i] == b"\x80\x01"
+                       and int.from_bytes(after[34 + 4 * i:36 + 4 * i], "big") & 1 for i in range(count)):
+                raise ValueError("No button would do a left click any more. Confirm to do it anyway.")
+        self.write_profile(lambda d: d.__setitem__(slice(at, at + 4), entry))
+        return self.get_buttons()
+
     # ---- summaries ----
     def snapshot(self, *, include_serial=True):
         usb = f"{VID:04X}:{self.t.product_id:04X}"
@@ -1002,6 +1146,15 @@ class LogitechMouse:
             getters["battery"] = self.battery
         if self.spec["lighting"]:
             getters["lighting_zones"] = self.lighting_zones
+        if self.spec.get("remap"):
+            getters["buttons"] = self.get_buttons
+            # The names the page offers when assigning a button.
+            result["binding_tables"] = {
+                "keys": [[k, v] for k, v in KEYS.items()],
+                "media": [[k, v] for k, v in CONSUMER.items()],
+                "specials": [[k, v] for k, v in SPECIALS.items() if k != 12 or self.has(BATTERY)],
+                "mouse": [[k, v] for k, v in MOUSE_BUTTONS.items()],
+                "modifiers": [[k, v] for k, v in MODIFIERS]}
         if include_serial:
             getters["serial"] = self.serial
         for key, getter in getters.items():

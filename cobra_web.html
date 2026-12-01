@@ -83,6 +83,9 @@ button, input, select { font: inherit; color: inherit; }
 .conn[data-state="demo"]::before { background: var(--accent); }
 .conn[data-state="off"]::before { background: var(--err); }
 .top .spacer { flex: 1; }
+.top .version { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
+.top .version:hover { color: var(--ink); border-color: var(--muted); }
+.top .version.stale { color: var(--err, #c0392b); border-color: currentColor; }
 .device-select {
   padding: 6px 30px 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-s);
   background: var(--field); font-weight: 600; cursor: pointer; max-width: 100%;
@@ -103,7 +106,23 @@ button, input, select { font: inherit; color: inherit; }
 .dpi-leds i:nth-child(3) { height: 8px; }
 .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 7px; vertical-align: -1px; box-shadow: 0 0 0 1px var(--line); }
 @media (max-width: 520px) { .single-axis .stage { grid-template-columns: auto auto minmax(0, 1fr) auto; } }
-#g-sections > section.block:first-child { border-top: 1px solid var(--line); }
+/* Info tab: one section at a time under sub-tabs, each scrolling on its own
+   so the page itself barely has to. */
+.info-actions { margin: 12px 0 2px; }
+.subtabs { display: flex; gap: 6px; overflow-x: auto; padding: 10px 28px 10px 2px; margin: 0 -2px;
+  border-bottom: 1px solid var(--line); scrollbar-width: thin; scroll-snap-type: x proximity;
+  /* fade at the right edge: more tabs that way */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.subtab { flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--field); color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer;
+  white-space: nowrap; scroll-snap-align: start; }
+.subtab:hover { color: var(--ink); }
+.subtab[aria-selected="true"] { background: var(--accent-soft); color: var(--ink); border-color: var(--accent); font-weight: 600; }
+#info section.block { border-top: 0; padding: 12px 4px 8px 0; max-height: var(--info-pane-h, 62vh);
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#info section.block.sub-off { display: none; }
+#info section.block > h2 { font-size: 14px; color: var(--muted); font-weight: 600; }
 
 /* ---------- layout ---------- */
 .layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -171,6 +190,21 @@ button, input, select { font: inherit; color: inherit; }
 .tabpanel[hidden] { display: none; }
 
 section.block { padding: 18px 0 20px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Buttons tab */
+.btn-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.btn-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12.5px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.btn-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.btn-table tr.picked td { background: var(--accent-soft); }
+.btn-table td.factory { color: var(--muted); }
+.btn-table td.changed::after { content: " •"; color: var(--accent); }
+.btn-table td:last-child { text-align: right; width: 1%; white-space: nowrap; }
+.capture { min-width: 220px; padding: 8px 12px; border: 1px dashed var(--muted); border-radius: var(--radius-s); background: var(--field); cursor: text; font-weight: 600; }
+.capture:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-style: solid; }
+.capture .ph { font-weight: 400; color: var(--muted); }
+.mods { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+#bn-preview { font-weight: 600; }
+@media (max-width: 520px) { .btn-table td.factory, .btn-table th.factory { display: none; } }
 section.block + section.block { border-top: 1px solid var(--line); }
 section.block h2 { font-size: 16px; font-weight: 640; margin: 0 0 4px; }
 .hint { color: var(--muted); font-size: 13.5px; margin: 0 0 14px; max-width: 60ch; }
@@ -272,6 +306,7 @@ ul.plain li { margin: 4px 0; }
     </select>
     <span class="conn" id="conn" data-state="wait" role="status">Connecting</span>
     <span class="spacer"></span>
+    <a class="version" id="version" href="__COBRA_REPO__" target="_blank" rel="noopener" title="Mouse Control __COBRA_VERSION__: source code and updates on GitHub">v__COBRA_VERSION__</a>
     <button class="btn small" id="reconnect" data-action>Reconnect</button>
   </header>
 
@@ -330,6 +365,7 @@ ul.plain li { margin: 4px 0; }
       <div class="tabs" role="tablist" aria-label="Settings">
         <button class="tab" role="tab" id="tab-perf" aria-controls="perf" aria-selected="true">Performance</button>
         <button class="tab" role="tab" id="tab-light" aria-controls="light" aria-selected="false" tabindex="-1" data-flag="lighting">Lighting</button>
+        <button class="tab" role="tab" id="tab-buttons" aria-controls="buttons" aria-selected="false" tabindex="-1" data-flag="remap">Buttons</button>
         <button class="tab" role="tab" id="tab-info" aria-controls="info" aria-selected="false" tabindex="-1">Info</button>
       </div>
 
@@ -444,28 +480,99 @@ ul.plain li { margin: 4px 0; }
 
         <section class="block">
           <h2>Brightness</h2>
-          <p class="hint" data-family="hidpp">Brightness applies to breathing and colour cycle, in the zone chosen above. For static lighting, choose a darker colour.</p>
+          <p class="hint" data-family="hidpp">Brightness applies to breathing and colour cycle, in the zone chosen above. For static lighting, choose a darker colour. The mouse stores it in 100 steps, 1 to 100.</p>
+          <p class="hint" data-family="razer">The mouse stores brightness as one byte, so it has 256 steps, 0 to 255. The percentage is rounded.</p>
           <div class="row">
             <input type="range" id="bright" min="0" max="100" step="1" value="100" aria-label="Brightness">
-            <output id="bright-out" for="bright">100%</output>
+            <output id="bright-out" for="bright">100/100</output>
             <button class="btn primary" id="apply-bright" data-action>Apply brightness</button>
           </div>
         </section>
       </div>
 
+      <!-- Buttons (G502) -->
+      <div class="tabpanel" role="tabpanel" id="buttons" aria-labelledby="tab-buttons" hidden>
+        <section class="block">
+          <h2>Button assignments</h2>
+          <p class="hint">What each button does in the active onboard profile, next to what it did from the factory. Assignments exist only in the mouse's memory, so saving must be on. Before each change the old profile is copied to the <span id="bn-backups">backups</span> folder.</p>
+          <div class="row">
+            <label class="lead">Layer</label>
+            <div class="seg" role="radiogroup" aria-label="Button layer">
+              <input type="radio" name="bn-layer" id="bn-layer-normal" value="normal" checked><label for="bn-layer-normal">Normal</label>
+              <input type="radio" name="bn-layer" id="bn-layer-gshift" value="gshift"><label for="bn-layer-gshift">G-Shift</label>
+            </div>
+          </div>
+          <p class="hint" id="bn-layer-hint"></p>
+          <table class="btn-table">
+            <thead><tr><th>Button</th><th>Does now</th><th class="factory">Factory</th><th><span class="visually-hidden">Change</span></th></tr></thead>
+            <tbody id="bn-rows"><tr><td colspan="4" class="factory">Reading the mouse…</td></tr></tbody>
+          </table>
+        </section>
+
+        <section class="block" id="bn-editor">
+          <h2>Change a button</h2>
+          <div class="row">
+            <label class="lead" for="bn-button">Button</label>
+            <select id="bn-button" class="device-select" style="font-weight:500"></select>
+          </div>
+          <div class="row">
+            <label class="lead">Action</label>
+            <div class="seg" role="radiogroup" aria-label="Action">
+              <input type="radio" name="bn-type" id="bn-type-key" value="key" checked><label for="bn-type-key">Keys</label>
+              <input type="radio" name="bn-type" id="bn-type-mouse" value="mouse"><label for="bn-type-mouse">Mouse button</label>
+              <input type="radio" name="bn-type" id="bn-type-media" value="media"><label for="bn-type-media">Media</label>
+              <input type="radio" name="bn-type" id="bn-type-special" value="special"><label for="bn-type-special">DPI and profiles</label>
+              <input type="radio" name="bn-type" id="bn-type-disabled" value="disabled"><label for="bn-type-disabled">Disabled</label>
+              <input type="radio" name="bn-type" id="bn-type-default" value="default"><label for="bn-type-default">Factory</label>
+            </div>
+          </div>
+          <div id="bn-key-rows">
+            <div class="row">
+              <label class="lead" for="bn-capture">Press keys</label>
+              <div class="capture" id="bn-capture" tabindex="0" role="textbox" aria-label="Press the key combination to assign"><span class="ph">Click here, then press the keys (e.g. Ctrl+C)</span></div>
+            </div>
+            <div class="row">
+              <label class="lead">Modifiers</label>
+              <div class="mods" id="bn-mods"></div>
+            </div>
+            <div class="row">
+              <label class="lead" for="bn-key">Key</label>
+              <select id="bn-key" class="device-select" style="font-weight:500"></select>
+            </div>
+            <p class="hint">Windows and the browser keep some combinations to themselves (Win+L, Ctrl+Alt+Del, Alt+Tab and others), so the box can't catch those. Tick the modifiers and pick the key instead.</p>
+          </div>
+          <div class="row" id="bn-mouse-row" hidden>
+            <label class="lead" for="bn-mouse">Mouse button</label>
+            <select id="bn-mouse" class="device-select" style="font-weight:500"></select>
+          </div>
+          <div class="row" id="bn-media-row" hidden>
+            <label class="lead" for="bn-media">Media key</label>
+            <select id="bn-media" class="device-select" style="font-weight:500"></select>
+          </div>
+          <div class="row" id="bn-special-row" hidden>
+            <label class="lead" for="bn-special">Function</label>
+            <select id="bn-special" class="device-select" style="font-weight:500"></select>
+          </div>
+          <div class="row"><span class="lead">Will assign</span><span id="bn-preview">–</span></div>
+          <div class="row"><span class="lead"></span><button class="btn primary" id="bn-apply" data-action>Assign</button></div>
+        </section>
+      </div>
+
       <!-- Info -->
       <div class="tabpanel" role="tabpanel" id="info" aria-labelledby="tab-info" hidden>
-        <section class="block">
+        <div class="actions info-actions">
+          <button class="btn primary small" id="copy-info" type="button">Copy all details</button>
+          <button class="btn small" id="refresh" data-action>Read settings again</button>
+        </div>
+        <!-- One sub-tab per section below; built by buildInfoTabs(). -->
+        <div class="subtabs" role="tablist" aria-label="Info sections" id="info-tabs"></div>
+        <section class="block" data-tab="Summary">
           <h2>Device details</h2>
           <dl class="info-list" id="info-list"><dt>Status</dt><dd class="empty">Reading the mouse…</dd></dl>
-          <div class="actions">
-            <button class="btn primary" id="copy-info" type="button">Copy all details</button>
-            <button class="btn" id="refresh" data-action>Read settings again</button>
-          </div>
         </section>
         <div id="g-sections" data-family="hidpp"></div>
         <section class="block" data-family="razer">
-          <h2>Saved and active values</h2>
+          <h2 data-tab="Saved vs active">Saved and active values</h2>
           <p class="hint">The mouse keeps a saved copy of each setting and the copy it is using now. They differ after a change applied without saving to memory.</p>
           <table class="vals" id="vals"><tbody><tr><td class="empty">Not read yet</td></tr></tbody></table>
         </section>
@@ -479,17 +586,17 @@ ul.plain li { margin: 4px 0; }
           <dl class="info-list" id="usb-list"><dt>Status</dt><dd class="empty">Not read yet</dd></dl>
         </section>
         <section class="block" data-family="razer">
-          <h2>Capability and sensor replies</h2>
+          <h2 data-tab="Raw replies">Capability and sensor replies</h2>
           <p class="hint">The mouse answers these queries, but what the bytes mean isn't documented, so they are shown as received.</p>
           <dl class="info-list" id="raw-list"><dt>Status</dt><dd class="empty">Not read yet</dd></dl>
         </section>
         <section class="block">
-          <h2>Published specifications</h2>
+          <h2 data-tab="Specs">Published specifications</h2>
           <p class="hint" id="spec-hint">From Razer and retailer spec sheets, not read from the mouse.</p>
           <dl class="info-list" id="spec-list"></dl>
         </section>
         <section class="block">
-          <h2 id="unreadable-title">Not readable from the mouse</h2>
+          <h2 id="unreadable-title" data-tab="Not readable">Not readable from the mouse</h2>
           <p class="hint" id="unreadable-hint">These exist on the Cobra, but no documented command reads them:</p>
           <ul class="plain" id="unreadable"></ul>
         </section>
@@ -517,6 +624,17 @@ ul.plain li { margin: 4px 0; }
 (() => {
   "use strict";
   const TOKEN = document.querySelector('meta[name="cobra-token"]').content;
+  // The helper fills in the version when it serves this page. A helper started
+  // before an update serves the new page from disk but leaves the placeholder,
+  // so say it needs restarting instead of showing the raw placeholder.
+  (function checkHelperVersion() {
+    const v = document.getElementById("version");
+    if (!v.textContent.includes("__COBRA_")) return;
+    v.href = "https://github.com/shvmm/logi-razer-app";
+    v.textContent = "Restart the helper";
+    v.classList.add("stale");
+    v.title = "This page is newer than the helper that is running. Close the helper's window and start it again (Start Cobra Control.bat), then reload this page.";
+  })();
   let MIN_DPI = 200, MAX_DPI = 8500, STEP = 50;
   const MAX_STAGES = 5;
   const $ = (id) => document.getElementById(id);
@@ -592,7 +710,7 @@ ul.plain li { margin: 4px 0; }
       ],
     },
     "g304": {
-      family: "hidpp", vid: 0x046d, pid: 0xc53f, minDpi: 200, maxDpi: 12000, step: 50, battery: true,
+      family: "hidpp", vid: 0x046d, pid: 0xc53f, minDpi: 200, maxDpi: 12000, step: 50, battery: true, remap: true,
       // Fixed by the mouse's firmware; seen on a real G304, not read over USB.
       stageColours: [["Yellow", "#f2c200"], ["White", "#f4f6f8"], ["Red", "#ff3030"], ["Pink/purple", "#d24bd6"], ["Blue", "#2f6bff"]],
       name: "Logitech G304 LIGHTSPEED", short: "G304", underglow: false,
@@ -600,13 +718,13 @@ ul.plain li { margin: 4px 0; }
       lightHint: "",
       stagesHint: "The DPI button behind the scroll wheel cycles through these. The selected stage becomes active now and is also the stage the mouse starts with. Stages are stored only in the onboard profile.",
       pollHint: "How often the mouse reports its position. The G304 stores this only in its onboard profile, so saving must be on.",
-      persistTitle: "G304: DPI and the active stage can change without saving. DPI stages and polling rate exist only in the onboard profile, so they need saving on. Before each save the old profile is copied to the g304-backups folder.",
+      persistTitle: "G304: DPI and the active stage can change without saving. DPI stages, button assignments and polling rate exist only in the onboard profile, so they need saving on. Before each save the old profile is copied to the g304-backups folder.",
       specHint: "From Logitech and retailer spec sheets and the labels on the mouse and receiver, not read over USB.",
       unreadable: [
         "Live button presses and movement. Windows reserves the mouse's input reports for itself.",
         "An exact battery percentage or voltage. The G304 reports only a few coarse levels.",
         "What the power-mode reply (feature 0x8090) and some profile bytes mean. Logitech hasn't documented them, so they are shown as raw bytes.",
-        "Button assignments are read and shown, but this page doesn't change them.",
+        "Macros. The G304 can run macros from its memory, but this page doesn't create or edit them.",
         "Lighting. The LED shows the DPI stage in a fixed colour (1 yellow, 2 white, 3 red, 4 pink/purple, 5 blue) and glows blue at power-on. The firmware lists colour effects, but setting them changes nothing visible, so the Info tab only shows them.",
       ],
       specs: [
@@ -627,7 +745,7 @@ ul.plain li { margin: 4px 0; }
     },
     "g502": {
       family: "hidpp", vid: 0x046d, pid: 0xc08b, minDpi: 100, maxDpi: 25600, step: 50,
-      lighting: true, zones: true, sniper: true, zoneNames: ["DPI lights", "Logo"],
+      lighting: true, zones: true, sniper: true, remap: true, zoneNames: ["DPI lights", "Logo"],
       // Which of the three DPI lights (large, medium, small) are lit for each
       // stage. Fixed by the firmware; seen on a real G502 HERO, not read over USB.
       stageLeds: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1], [0, 0, 1]],
@@ -636,11 +754,11 @@ ul.plain li { margin: 4px 0; }
       lightHint: "Two RGB zones: the DPI indicator lights and the G logo. With saving on, lighting is also stored in the active onboard profile; without it, it lasts until the mouse is unplugged. Windows Dynamic Lighting can take the lights over: if it does, turn the G502 off under Settings > Personalization > Dynamic Lighting.",
       stagesHint: "Buttons set to DPI up, down or cycle step through these (the Info tab lists what each button does in the active profile). The selected stage becomes active now and is also the stage the mouse starts with. Stages are stored only in the active onboard profile.",
       pollHint: "How often the mouse reports its position. The G502 stores this only in its onboard profile, so saving must be on.",
-      persistTitle: "G502: DPI, the active stage and lighting can change without saving. DPI stages, the sniper stage and polling rate exist only in the onboard profile, so they need saving on. Before each save the old profile is copied to the g502-backups folder.",
+      persistTitle: "G502: DPI, the active stage and lighting can change without saving. DPI stages, the sniper stage, button assignments and polling rate exist only in the onboard profile, so they need saving on. Before each save the old profile is copied to the g502-backups folder.",
       specHint: "From Logitech and retailer spec sheets, not read from the mouse.",
       unreadable: [
         "Live button presses and movement. Windows reserves the mouse's input reports for itself.",
-        "Button assignments, the G-Shift layer and macros are read and shown, but this page doesn't change them.",
+        "Macros. Buttons set to a macro are shown, but this page doesn't create or edit macros.",
         "Profiles other than the active one are shown, but this page doesn't edit, enable or switch them.",
         "The tunable weights and the wheel's free-spin switch are mechanical, so the mouse can't report them.",
       ],
@@ -752,6 +870,7 @@ ul.plain li { margin: 4px 0; }
     });
     if (focus) tab.focus();
     store.set("cobra.tab", tab.id);
+    if (tab.id === "tab-info") sizeInfoPanes();
     if (tab.id === "tab-info" && detailsStale && !busy) {
       task("Reading details", async () => { await loadDetails(); return detailsError ? `Some details couldn't be read: ${detailsError}` : "Details read from the mouse."; });
     }
@@ -949,12 +1068,14 @@ ul.plain li { margin: 4px 0; }
   }
   document.querySelectorAll('input[name="zone"]').forEach((el) => el.addEventListener("change", () => {
     const live = zoneLive(radioValue("zone"));
-    if (live) { showLightingControls(live); if (typeof live.intensity === "number") { bright.value = live.intensity; $("bright-out").textContent = live.intensity + "%"; } }
+    if (live) showLightingControls(live);
+    showBright(hidppIntensity(radioValue("zone")));
   }));
-  // After a G502 change, keep the per-zone copy the page shows in step.
-  function rememberZone(zone, live) {
-    if (!snap || !Array.isArray(snap.lighting_zones)) return;
-    snap.lighting_zones.forEach((z) => { if (zone === "all" || String(z.index) === String(zone)) z.live = live; });
+  // After a G502 change, take every zone's live and saved lighting as the
+  // mouse now reports it.
+  function rememberZones(zones) {
+    if (!snap || !Array.isArray(zones)) return;
+    snap.lighting_zones = zones;
     const logo = zoneLive("all");
     if (logo) {
       snap.lighting = logo;
@@ -985,7 +1106,7 @@ ul.plain li { margin: 4px 0; }
       }
     }
     const data = await api("POST", "/api/lighting", body);
-    if (isHidpp()) rememberZone(body.zone, data);
+    if (isHidpp()) { rememberZones(data.zones); showBright(hidppIntensity(body.zone)); }
     else snap = Object.assign(snap || {}, { lighting: data });
     showLightingControls(data);
     renderMat();
@@ -994,20 +1115,245 @@ ul.plain li { margin: 4px 0; }
       (data.effect !== effect ? ` (asked for ${effect}).` : ".");
   }));
   const bright = $("bright");
-  bright.addEventListener("input", () => { $("bright-out").textContent = bright.value + "%"; });
+  // Brightness steps as the mouse stores them: the Razer mice keep a byte
+  // (0–255), the Logitech mice a percentage (1–100).
+  const brightScale = () => (isHidpp() ? { min: 1, max: 100 } : { min: 0, max: 255 });
+  function brightText(level) {
+    const { max } = brightScale();
+    return isHidpp() ? `${level}/${max}` : `${level}/${max} (${Math.round(level * 100 / max)}%)`;
+  }
+  // The G502's brightness of the zone(s) chosen above; static and off zones
+  // have none.
+  function hidppIntensity(zone) {
+    const zones = ((snap && snap.lighting_zones) || []).filter((z) => zone === "all" || zone === undefined || String(z.index) === String(zone));
+    const hit = zones.find((z) => z.live && ["breathing", "spectrum"].includes(z.live.effect));
+    return hit ? hit.live.intensity : null;
+  }
+  function showBright(level) {
+    if (typeof level !== "number") {
+      // Nothing to show: say so instead of a level the mouse doesn't have.
+      $("bright-out").textContent = `–/${brightScale().max}`;
+      bright.setAttribute("aria-valuetext", "No brightness: the zone is static or off");
+      return;
+    }
+    bright.value = level;
+    $("bright-out").textContent = brightText(Number(bright.value));
+    bright.setAttribute("aria-valuetext", brightText(Number(bright.value)));
+  }
+  bright.addEventListener("input", () => showBright(Number(bright.value)));
   $("apply-bright").addEventListener("click", () => task("Applying brightness", async () => {
-    const body = { percent: Number(bright.value), persist: persist() };
+    const body = { level: Number(bright.value), persist: persist() };
     if (isHidpp()) body.zone = zoneChoice();
     const data = await api("POST", "/api/brightness", body);
-    if (isHidpp()) {
-      (snap.lighting_zones || []).forEach((z) => {
-        if ((body.zone === "all" || String(z.index) === String(body.zone)) && z.live && ["breathing", "spectrum"].includes(z.live.effect)) z.live.intensity = data.readback;
-      });
-    }
-    snap = Object.assign(snap || {}, { brightness_percent: data.readback });
-    bright.value = data.readback; $("bright-out").textContent = data.readback + "%";
+    if (isHidpp()) rememberZones(data.zones);
+    else snap = Object.assign(snap || {}, { brightness_percent: data.readback });
+    if (!isHidpp()) snap.brightness_level = data.level;
+    showBright(data.level);
     renderMat();
-    return `Brightness applied. The mouse reports ${data.readback}%.`;
+    return `Brightness applied. The mouse reports ${brightText(data.level)}.`;
+  }));
+
+  // ---------- buttons (G502) ----------
+  // KeyboardEvent.code -> HID keyboard usage, for the "press keys" box.
+  const CODE_USAGE = {
+    Enter: 0x28, Escape: 0x29, Backspace: 0x2A, Tab: 0x2B, Space: 0x2C, Minus: 0x2D, Equal: 0x2E,
+    BracketLeft: 0x2F, BracketRight: 0x30, Backslash: 0x31, Semicolon: 0x33, Quote: 0x34, Backquote: 0x35,
+    Comma: 0x36, Period: 0x37, Slash: 0x38, CapsLock: 0x39, PrintScreen: 0x46, ScrollLock: 0x47, Pause: 0x48,
+    Insert: 0x49, Home: 0x4A, PageUp: 0x4B, Delete: 0x4C, End: 0x4D, PageDown: 0x4E, ArrowRight: 0x4F,
+    ArrowLeft: 0x50, ArrowDown: 0x51, ArrowUp: 0x52, NumLock: 0x53, NumpadDivide: 0x54, NumpadMultiply: 0x55,
+    NumpadSubtract: 0x56, NumpadAdd: 0x57, NumpadEnter: 0x58, Numpad0: 0x62, NumpadDecimal: 0x63,
+    IntlBackslash: 0x64, ContextMenu: 0x65,
+  };
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach((c, i) => { CODE_USAGE["Key" + c] = 0x04 + i; });
+  "1234567890".split("").forEach((d, i) => { CODE_USAGE["Digit" + d] = 0x1E + i; });
+  for (let i = 1; i <= 9; i++) CODE_USAGE["Numpad" + i] = 0x58 + i;
+  for (let i = 1; i <= 24; i++) CODE_USAGE["F" + i] = i <= 12 ? 0x39 + i : 0x67 + (i - 12);
+  const MOD_CODES = { ControlLeft: 0x01, ShiftLeft: 0x02, AltLeft: 0x04, MetaLeft: 0x08, ControlRight: 0x10, ShiftRight: 0x20, AltRight: 0x40, MetaRight: 0x80 };
+
+  const bnTables = () => (snap && snap.binding_tables) || { keys: [], media: [], specials: [], mouse: [], modifiers: [] };
+  const bnLayer = () => radioValue("bn-layer");
+  const nameOf = (list, code) => { const hit = list.find(([k]) => k === code); return hit ? hit[1] : null; };
+  function comboText(mods, usage) {
+    const names = bnTables().modifiers.filter(([bit]) => mods & bit).map(([, n]) => n);
+    if (usage) names.push(nameOf(bnTables().keys, usage) || `key 0x${usage.toString(16)}`);
+    return names.join("+");
+  }
+  function fillSelect(sel, list, blank) {
+    const keep = sel.value;
+    sel.textContent = "";
+    if (blank) sel.append(new Option(blank, ""));
+    list.forEach(([k, n]) => sel.append(new Option(n, String(k))));
+    if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  }
+  let bnTablesFor = null;  // the mouse the pickers were filled for
+  function buildBindingControls() {
+    if (bnTablesFor === device || !snap || !snap.binding_tables) return;
+    const t = bnTables();
+    fillSelect($("bn-key"), t.keys, "(no key, modifiers only)");
+    fillSelect($("bn-mouse"), t.mouse);
+    fillSelect($("bn-media"), t.media);
+    fillSelect($("bn-special"), t.specials);
+    const mods = $("bn-mods");
+    mods.textContent = "";
+    t.modifiers.forEach(([bit, n]) => {
+      const label = Object.assign(document.createElement("label"), { className: "check" });
+      const box = Object.assign(document.createElement("input"), { type: "checkbox", value: String(bit) });
+      box.addEventListener("change", updateButtonPreview);
+      label.append(box, " " + n);
+      mods.append(label);
+    });
+    bnTablesFor = device;
+  }
+  function modsValue() { return [...$("bn-mods").querySelectorAll("input")].reduce((m, b) => m | (b.checked ? Number(b.value) : 0), 0); }
+  function setMods(mask) { $("bn-mods").querySelectorAll("input").forEach((b) => { b.checked = !!(mask & Number(b.value)); }); }
+  function bnBinding() {
+    const type = radioValue("bn-type");
+    if (type === "key") return { type, modifiers: modsValue(), usage: Number($("bn-key").value || 0) };
+    if (type === "mouse") return { type, mask: Number($("bn-mouse").value) };
+    if (type === "media") return { type, usage: Number($("bn-media").value) };
+    if (type === "special") return { type, code: Number($("bn-special").value) };
+    return { type };
+  }
+  function bindingText(b) {
+    const t = bnTables();
+    if (b.type === "key") return b.modifiers || b.usage ? "Key " + comboText(b.modifiers, b.usage) : "";
+    if (b.type === "mouse") return nameOf(t.mouse, b.mask) || "";
+    if (b.type === "media") return nameOf(t.media, b.usage) || "";
+    if (b.type === "special") return nameOf(t.specials, b.code) || "";
+    if (b.type === "disabled") return "Disabled (does nothing)";
+    const item = (snap.buttons || [])[Number($("bn-button").value)];
+    const f = item && (bnLayer() === "normal" ? item.factory : item.factory_gshift);
+    return f ? `Factory: ${f.text}` : "Factory assignment";
+  }
+  function updateButtonPreview() {
+    const type = radioValue("bn-type");
+    $("bn-key-rows").hidden = type !== "key";
+    $("bn-mouse-row").hidden = type !== "mouse";
+    $("bn-media-row").hidden = type !== "media";
+    $("bn-special-row").hidden = type !== "special";
+    const b = bnBinding();
+    const text = bindingText(b);
+    $("bn-preview").textContent = text || "–";
+    if (type === "key") {
+      const cap = $("bn-capture");
+      if (b.modifiers || b.usage) cap.textContent = comboText(b.modifiers, b.usage);
+      else cap.innerHTML = '<span class="ph">Click here, then press the keys (e.g. Ctrl+C)</span>';
+    }
+    $("bn-apply").disabled = busy || !text;
+  }
+  // Fill the editor from a button's current assignment.
+  function loadButtonIntoEditor(index) {
+    const item = (snap.buttons || [])[index];
+    if (!item) return;
+    $("bn-button").value = String(index);
+    const spec = item[bnLayer()].spec;
+    if (spec) {
+      setRadio("bn-type", spec.type);
+      if (spec.type === "key") { setMods(spec.modifiers); $("bn-key").value = spec.usage ? String(spec.usage) : ""; }
+      if (spec.type === "mouse") $("bn-mouse").value = String(spec.mask);
+      if (spec.type === "media") $("bn-media").value = String(spec.usage);
+      if (spec.type === "special") $("bn-special").value = String(spec.code);
+    } else {
+      setRadio("bn-type", "key"); setMods(0); $("bn-key").value = "";
+    }
+    document.querySelectorAll("#bn-rows tr").forEach((tr) => tr.classList.toggle("picked", tr.dataset.index === String(index)));
+    updateButtonPreview();
+  }
+  function renderButtons() {
+    buildBindingControls();
+    $("bn-backups").textContent = `${device}-backups`;
+    const list = (snap && snap.buttons) || [];
+    const layer = bnLayer();
+    const body = $("bn-rows");
+    body.textContent = "";
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="4" class="factory">Button assignments not read.</td></tr>';
+      return;
+    }
+    const sel = $("bn-button");
+    const keep = sel.value;
+    sel.textContent = "";
+    list.forEach((b) => {
+      sel.append(new Option(b.name, String(b.index)));
+      const now = b[layer], factory = layer === "normal" ? b.factory : b.factory_gshift;
+      const tr = document.createElement("tr");
+      tr.dataset.index = String(b.index);
+      const name = Object.assign(document.createElement("td"), { textContent: b.name });
+      const nowCell = Object.assign(document.createElement("td"), { textContent: now.text, title: `Profile bytes ${now.raw}` });
+      if (factory && factory.raw !== now.raw && !(factory.text === now.text)) nowCell.classList.add("changed");
+      const fac = Object.assign(document.createElement("td"), { className: "factory", textContent: factory ? factory.text : "–" });
+      const edit = Object.assign(document.createElement("button"), { className: "btn small", type: "button", textContent: "Change" });
+      edit.setAttribute("aria-label", `Change ${b.name}`);
+      edit.addEventListener("click", () => { loadButtonIntoEditor(b.index); $("bn-editor").scrollIntoView({ behavior: "smooth", block: "start" }); });
+      const act = document.createElement("td");
+      act.append(edit);
+      tr.append(name, nowCell, fac, act);
+      body.append(tr);
+    });
+    sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "0";
+    const usesShift = list.some((b) => b.normal.spec && b.normal.spec.type === "special" && b.normal.spec.code === 11);
+    $("bn-layer-hint").textContent = layer === "gshift"
+      ? (usesShift ? "These apply while the button set to G-Shift is held." : "These apply only while a button set to G-Shift is held, and no button is set to G-Shift now. Set one under DPI and profiles to use this layer.")
+      : "• marks a button that no longer does its factory function.";
+    loadButtonIntoEditor(Number(sel.value));
+  }
+  document.querySelectorAll('input[name="bn-layer"]').forEach((el) => el.addEventListener("change", renderButtons));
+  document.querySelectorAll('input[name="bn-type"]').forEach((el) => el.addEventListener("change", updateButtonPreview));
+  ["bn-key", "bn-mouse", "bn-media", "bn-special"].forEach((id) => $(id).addEventListener("change", updateButtonPreview));
+  $("bn-button").addEventListener("change", () => loadButtonIntoEditor(Number($("bn-button").value)));
+
+  // The "press keys" box: holds modifiers, takes the first other key.
+  (function keyCapture() {
+    const box = $("bn-capture");
+    let held = 0, peak = 0, gotKey = false;
+    box.addEventListener("focus", () => { held = 0; peak = 0; gotKey = false; });
+    box.addEventListener("keydown", (e) => {
+      if (e.code === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && !held) return; // let Tab move focus
+      e.preventDefault(); e.stopPropagation();
+      if (MOD_CODES[e.code]) {
+        if (!held) gotKey = false;
+        held |= MOD_CODES[e.code]; peak |= held;
+        box.textContent = comboText(held, 0) + "+…";
+        return;
+      }
+      const usage = CODE_USAGE[e.code];
+      if (!usage) { box.textContent = `${e.code || e.key} can't be assigned here`; return; }
+      // Without a tracked press (e.g. focus came while a modifier was down), fall back to the event's flags.
+      const mods = held || (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+      gotKey = true;
+      setRadio("bn-type", "key"); setMods(mods); $("bn-key").value = String(usage);
+      updateButtonPreview();
+    });
+    box.addEventListener("keyup", (e) => {
+      if (!MOD_CODES[e.code]) return;
+      e.preventDefault();
+      held &= ~MOD_CODES[e.code];
+      if (!held) {
+        // Modifiers pressed and released on their own: assign just those.
+        if (!gotKey && peak) { setRadio("bn-type", "key"); setMods(peak); $("bn-key").value = ""; updateButtonPreview(); }
+        peak = 0;
+      }
+    });
+    box.addEventListener("blur", () => { held = 0; peak = 0; updateButtonPreview(); });
+  })();
+
+  $("bn-apply").addEventListener("click", () => task("Assigning the button", async () => {
+    const index = Number($("bn-button").value);
+    const item = snap.buttons[index];
+    const body = { index, layer: bnLayer(), binding: bnBinding(), persist: persist() };
+    let data;
+    try {
+      data = await api("POST", "/api/button", body);
+    } catch (e) {
+      if (!/left click/.test(e.message)) throw e;
+      if (!confirm(`After this, no button would do a left click. You could still use the keyboard or another mouse to change it back here.\n\nAssign ${item.name} anyway?`)) return "Not changed: no button would do a left click.";
+      data = await api("POST", "/api/button", Object.assign(body, { allow_no_left_click: true }));
+    }
+    snap.buttons = data.buttons;
+    renderButtons();
+    loadButtonIntoEditor(index);
+    const now = data.buttons[index][body.layer];
+    return `${item.name}${body.layer === "gshift" ? " with G-Shift" : ""} now does ${now.text}. Saved to the active profile; the old profile was backed up first.`;
   }));
 
   // ---------- the mat (left column) ----------
@@ -1087,7 +1433,7 @@ ul.plain li { margin: 4px 0; }
     ["Sniper stage", (s) => s.dpi_stages && s.dpi_stages.shift ? `${s.dpi_stages.shift}` : undefined, "sniper"],
     ["Polling rate", (s) => s.polling_hz ? `${s.polling_hz} Hz` : undefined],
     ["Lighting", (s) => s.lighting ? `${effectLabel(s.lighting.effect)}${(s.lighting.colours || []).length ? " " + s.lighting.colours.join(", ") : ""}` : undefined, "razer"],
-    ["Brightness", (s) => typeof s.brightness_percent === "number" ? `${s.brightness_percent}%` : undefined, "razer"],
+    ["Brightness", (s) => typeof s.brightness_level === "number" ? brightText(s.brightness_level) : typeof s.brightness_percent === "number" ? `${s.brightness_percent}%` : undefined, "razer"],
     ["Lighting now", (s) => (s.lighting_zones || []).map((z) => `${z.name}: ${describeLed(z.live)}`).join("; ") || undefined, "zones"],
     ["Saved lighting", (s) => (s.lighting_zones || []).map((z) => `${z.name}: ${describeLed(z.saved)}`).join("; ") || undefined, "zones"],
     ["DPI indicator", (s) => {
@@ -1156,7 +1502,7 @@ ul.plain li { margin: 4px 0; }
       ["DPI", qv(query("dpi_stored"), (e) => dpiText([e.decoded.x, e.decoded.y])), qv(query("dpi_live"), (e) => dpiText([e.decoded.x, e.decoded.y]))],
       ["DPI stages", qv(query("stages_stored"), (e) => fmtStages(e.decoded)), qv(query("stages_live"), (e) => fmtStages(e.decoded))],
       ["Lighting", qv(query("effect_logo"), (e) => fmtLight(e.decoded)), qv(live.lighting_live, (e) => fmtLight(e.decoded))],
-      ["Brightness", qv(query("brightness_logo"), (e) => `${e.decoded.percent}%`), qv(live.brightness_live, (e) => `${e.decoded}%`)],
+      ["Brightness", qv(query("brightness_logo"), (e) => `${e.decoded.raw}/255 (${e.decoded.percent}%)`), qv(live.brightness_live, (e) => `${e.decoded}%`)],
     ];
   }
   function firmwareRows() {
@@ -1251,6 +1597,95 @@ ul.plain li { margin: 4px 0; }
       box.appendChild(sec);
     });
   }
+  // ---------- Info sub-tabs ----------
+  const shortTitle = (t) => t.replace(/, live$/, "").replace(/\s*\(read-only\)$/, "");
+  function infoSections() {
+    const info = $("info");
+    return [...info.querySelectorAll("section.block")].filter((sec) => {
+      if (sec.hidden) return false;
+      const off = sec.parentElement.closest("[hidden]");
+      return !off || off === info;
+    });
+  }
+  function selectInfoSection(label, focus) {
+    const buttons = [...$("info-tabs").children];
+    const pick = buttons.find((b) => b.dataset.label === label) || buttons[0];
+    if (!pick) return;
+    buttons.forEach((b) => {
+      const on = b === pick;
+      b.setAttribute("aria-selected", on);
+      b.tabIndex = on ? 0 : -1;
+      const sec = document.getElementById(b.getAttribute("aria-controls"));
+      if (sec) { sec.classList.toggle("sub-off", !on); if (on) sec.scrollTop = 0; }
+    });
+    infoSections().forEach((sec) => { if (!buttons.some((b) => b.getAttribute("aria-controls") === sec.id)) sec.classList.add("sub-off"); });
+    pick.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (focus) pick.focus();
+    store.set("cobra.infotab", pick.dataset.label);
+    sizeInfoPanes();
+  }
+  function buildInfoTabs() {
+    const bar = $("info-tabs");
+    const current = bar.querySelector('[aria-selected="true"]');
+    const want = current ? current.dataset.label : store.get("cobra.infotab");
+    bar.textContent = "";
+    infoSections().forEach((sec, i) => {
+      const h = sec.querySelector("h2");
+      const title = h ? h.textContent.trim() : `Section ${i + 1}`;
+      const label = sec.dataset.tab || (h && h.dataset.tab) || shortTitle(title);
+      if (!sec.id) sec.id = `info-sec-${i}-${Math.random().toString(36).slice(2, 7)}`;
+      sec.setAttribute("role", "tabpanel");
+      const b = Object.assign(document.createElement("button"), { type: "button", className: "subtab", textContent: label, title });
+      b.id = sec.id + "-tab";
+      b.dataset.label = label;
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-controls", sec.id);
+      sec.setAttribute("aria-labelledby", b.id);
+      b.addEventListener("click", () => selectInfoSection(label));
+      bar.appendChild(b);
+    });
+    selectInfoSection(want);
+  }
+  $("info-tabs").addEventListener("keydown", (e) => {
+    const buttons = [...$("info-tabs").children];
+    const i = buttons.indexOf(document.activeElement);
+    if (i < 0) return;
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const b = buttons[(to + buttons.length) % buttons.length];
+    selectInfoSection(b.dataset.label, true);
+  });
+  // Fit the open section to the window: on a wide screen the whole Info tab
+  // then fits without scrolling the page; stacked on a phone, most of the screen.
+  function sizeInfoPanes() {
+    const info = $("info");
+    if (info.hidden) return;
+    let h;
+    if (window.innerWidth <= 800) h = Math.round(window.innerHeight * 0.7);
+    else {
+      const sec = info.querySelector("section.block:not(.sub-off)");
+      if (!sec) return;
+      const top = sec.getBoundingClientRect().top + window.scrollY;
+      const foot = document.querySelector(".foot");
+      h = window.innerHeight - top - (foot ? foot.offsetHeight : 0) - 28;
+    }
+    info.style.setProperty("--info-pane-h", Math.max(260, h) + "px");
+    if (window.innerWidth > 800) {
+      // Take off whatever still makes the page scroll (margins, padding).
+      const extra = document.documentElement.scrollHeight - window.innerHeight;
+      if (extra > 0) info.style.setProperty("--info-pane-h", Math.max(260, h - extra) + "px");
+    }
+  }
+  window.addEventListener("resize", sizeInfoPanes);
+  // A plain mouse wheel scrolls the sub-tab row sideways.
+  $("info-tabs").addEventListener("wheel", (e) => {
+    const bar = $("info-tabs");
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || bar.scrollWidth <= bar.clientWidth) return;
+    e.preventDefault();
+    bar.scrollLeft += e.deltaY;
+  }, { passive: false });
+
   function renderDetails() {
     renderGSections();
     const table = $("vals");
@@ -1277,6 +1712,7 @@ ul.plain li { margin: 4px 0; }
     fillList("fw-list", firmwareRows());
     fillList("usb-list", usbRows());
     fillList("raw-list", rawRows());
+    buildInfoTabs();
   }
   // Text that differs per mouse: hints, specs, the preview's underglow and the dropdown.
   function renderProfile() {
@@ -1293,11 +1729,15 @@ ul.plain li { margin: 4px 0; }
     MIN_DPI = p.minDpi; MAX_DPI = p.maxDpi; STEP = p.step;
     [dpiX, dpiY, dpiRange].forEach((el) => { el.min = MIN_DPI; el.max = MAX_DPI; el.step = STEP; });
     if (hidpp) { dpiSplit.checked = false; $("dpi-y-row").hidden = true; }
+    // Brightness in the mouse's own steps: Razer 0–255, Logitech 1–100 (Off is
+    // an effect there, not a brightness).
+    $("bright").min = brightScale().min; $("bright").max = brightScale().max;
     // Don't leave a hidden option selected.
     if (document.querySelector('input[name="poll"]:checked')?.hidden) setRadio("poll", 1000);
     if (document.querySelector('input[name="effect"]:checked')?.hidden) setRadio("effect", "static");
     // The G304 has no Lighting tab: its LED is a status light.
     if (!p.lighting && $("tab-light").getAttribute("aria-selected") === "true") selectTab($("tab-perf"));
+    if (!p.remap && $("tab-buttons").getAttribute("aria-selected") === "true") selectTab($("tab-perf"));
     $("dpi-hint").textContent = p.dpiHint;
     $("light-hint").textContent = p.lightHint;
     $("stages-hint").textContent = p.stagesHint;
@@ -1305,6 +1745,7 @@ ul.plain li { margin: 4px 0; }
     $("spec-hint").textContent = p.specHint;
     $("persist-label").title = p.persistTitle;
     $("unreadable-title").textContent = hidpp ? "Limits" : "Not readable from the mouse";
+    $("unreadable-title").dataset.tab = hidpp ? "Limits" : "Not readable";
     $("unreadable-hint").textContent = hidpp ? `What this page can't read or change on the ${p.short}:`
       : `These exist on the ${p.short}, but no documented command reads them:`;
     $("preview").classList.toggle("no-underglow", !p.underglow);
@@ -1315,6 +1756,7 @@ ul.plain li { margin: 4px 0; }
     $("device").value = device;
     renderStages();
     updateLightingRows();
+    buildInfoTabs();
   }
 
   async function loadDetails() {
@@ -1386,8 +1828,9 @@ ul.plain li { margin: 4px 0; }
     if (Array.isArray(data.dpi)) showDpiControls(data.dpi);
     if (data.dpi_stages) showStages(data.dpi_stages);
     if (data.polling_hz) setRadio("poll", data.polling_hz);
-    if (typeof data.brightness_percent === "number") { bright.value = data.brightness_percent; $("bright-out").textContent = data.brightness_percent + "%"; }
+    showBright(isHidpp() ? hidppIntensity(zoneChoice()) : data.brightness_level);
     if (data.lighting) showLightingControls(data.lighting);
+    if (profile().remap) renderButtons();
     renderMat();
     const missing = Object.keys(data.errors || {}).length;
     return missing ? `Settings read. ${missing} field${missing > 1 ? "s" : ""} could not be read; see Info.` : "Settings read from the mouse.";
