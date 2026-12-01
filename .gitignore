@@ -1,1 +1,5 @@
 __pycache__/
+# Made on your PC by the app and the command-line tools
+*-backups/
+*-diagnostics.json
+docs/research/firmware-handler-checks.json

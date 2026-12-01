@@ -861,7 +861,11 @@ ul.plain li { margin: 4px 0; }
 
   // ---------- tabs ----------
   const tabs = [...document.querySelectorAll(".tab")];
-  function selectTab(tab, focus) {
+  // The tab asked for at start-up (from the address or the one used last). The
+  // page starts with the Cobra's layout, so a tab only some mice have (Buttons,
+  // Lighting) is opened once the mouse is known, unless you pick one first.
+  let wantedTab = null;
+  function selectTab(tab, focus, remember = true) {
     tabs.forEach((t) => {
       const on = t === tab;
       t.setAttribute("aria-selected", on);
@@ -869,25 +873,30 @@ ul.plain li { margin: 4px 0; }
       $(t.getAttribute("aria-controls")).hidden = !on;
     });
     if (focus) tab.focus();
-    store.set("cobra.tab", tab.id);
+    if (remember) store.set("cobra.tab", tab.id);
     if (tab.id === "tab-info") sizeInfoPanes();
     if (tab.id === "tab-info" && detailsStale && !busy) {
       task("Reading details", async () => { await loadDetails(); return detailsError ? `Some details couldn't be read: ${detailsError}` : "Details read from the mouse."; });
     }
   }
   tabs.forEach((t, i) => {
-    t.addEventListener("click", () => selectTab(t));
+    t.addEventListener("click", () => { wantedTab = null; selectTab(t); });
     t.addEventListener("keydown", (e) => {
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         const shown = tabs.filter((x) => !x.hidden);
         const at = shown.indexOf(t);
         const next = shown[(at + (e.key === "ArrowRight" ? 1 : shown.length - 1)) % shown.length];
+        wantedTab = null;
         selectTab(next, true);
         e.preventDefault();
       }
     });
   });
-  const savedTab = $(store.get("cobra.tab", "tab-perf"));
+  // A tab named in the address (#performance, #lighting, #buttons, #info)
+  // wins over the one used last.
+  const HASH_TABS = { "#performance": "tab-perf", "#lighting": "tab-light", "#buttons": "tab-buttons", "#info": "tab-info" };
+  wantedTab = HASH_TABS[location.hash] || store.get("cobra.tab", "tab-perf");
+  const savedTab = $(wantedTab);
   if (savedTab && tabs.includes(savedTab)) selectTab(savedTab);
 
   // ---------- DPI ----------
@@ -1736,8 +1745,10 @@ ul.plain li { margin: 4px 0; }
     if (document.querySelector('input[name="poll"]:checked')?.hidden) setRadio("poll", 1000);
     if (document.querySelector('input[name="effect"]:checked')?.hidden) setRadio("effect", "static");
     // The G304 has no Lighting tab: its LED is a status light.
-    if (!p.lighting && $("tab-light").getAttribute("aria-selected") === "true") selectTab($("tab-perf"));
-    if (!p.remap && $("tab-buttons").getAttribute("aria-selected") === "true") selectTab($("tab-perf"));
+    if (!p.lighting && $("tab-light").getAttribute("aria-selected") === "true") selectTab($("tab-perf"), false, false);
+    if (!p.remap && $("tab-buttons").getAttribute("aria-selected") === "true") selectTab($("tab-perf"), false, false);
+    const wanted = wantedTab && $(wantedTab);
+    if (wanted && tabs.includes(wanted) && !wanted.hidden && wanted.getAttribute("aria-selected") !== "true") selectTab(wanted, false, false);
     $("dpi-hint").textContent = p.dpiHint;
     $("light-hint").textContent = p.lightHint;
     $("stages-hint").textContent = p.stagesHint;
