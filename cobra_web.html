@@ -1,0 +1,1401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="cobra-token" content="__COBRA_TOKEN__">
+<title>Mouse Control</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #E7ECF1;
+  --panel: #F8FAFC;
+  --field: #FFFFFF;
+  --ink: #17212C;
+  --muted: #586473;
+  --line: #CBD3DC;
+  --accent: #2443C2;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #DCE3FA;
+  --ok: #1D7149;
+  --err: #A8341E;
+  --mat: #1B2129;
+  --mat-ink: #E8EDF3;
+  --mat-muted: #9AA6B4;
+  --shell: #2B333D;
+  --shell-line: #3E4855;
+  --radius-s: 6px;
+  --radius-l: 14px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #161B22;
+    --panel: #1D232B;
+    --field: #252C35;
+    --ink: #E3E8EE;
+    --muted: #97A2AF;
+    --line: #333C47;
+    --accent: #8FA5FF;
+    --accent-ink: #0F1733;
+    --accent-soft: #28335A;
+    --ok: #6FD3A2;
+    --err: #FF9C86;
+    --mat: #0F1318;
+    --shell: #262D36;
+    --shell-line: #39434F;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161B22; --panel: #1D232B; --field: #252C35; --ink: #E3E8EE; --muted: #97A2AF;
+  --line: #333C47; --accent: #8FA5FF; --accent-ink: #0F1733; --accent-soft: #28335A;
+  --ok: #6FD3A2; --err: #FF9C86; --mat: #0F1318; --shell: #262D36; --shell-line: #39434F;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.5 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { max-width: 1060px; margin: 0 auto; padding: 20px 16px 40px; }
+
+/* ---------- header ---------- */
+.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.top h1 { font-size: 22px; line-height: 1.2; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+.conn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 4px 12px 4px 10px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--line);
+  font-size: 13px; color: var(--muted);
+}
+.conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.conn[data-state="on"]::before { background: var(--ok); }
+.conn[data-state="demo"]::before { background: var(--accent); }
+.conn[data-state="off"]::before { background: var(--err); }
+.top .spacer { flex: 1; }
+.device-select {
+  padding: 6px 30px 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-s);
+  background: var(--field); font-weight: 600; cursor: pointer; max-width: 100%;
+}
+.device-select:disabled { opacity: .55; cursor: progress; }
+.preview.no-underglow .under { display: none; }
+/* The G304 has one DPI value for both axes. */
+.single-axis .stage { grid-template-columns: auto 86px auto 1fr auto; }
+.single-axis .stage .times, .single-axis .stage .y-axis { display: none; }
+/* The G304 lights its LED in a fixed colour per DPI stage. */
+.swatch { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 7px; vertical-align: -1px; box-shadow: 0 0 0 1px var(--line); }
+@media (max-width: 520px) { .single-axis .stage { grid-template-columns: auto auto minmax(0, 1fr) auto; } }
+#g-sections > section.block:first-child { border-top: 1px solid var(--line); }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 800px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- the mat: live preview of the mouse ---------- */
+.mat {
+  background: var(--mat);
+  color: var(--mat-ink);
+  border-radius: var(--radius-l);
+  padding: 22px 22px 20px;
+  position: sticky; top: 16px;
+}
+@media (max-width: 800px) { .mat { position: static; } }
+.preview { display: block; width: 100%; max-width: 210px; height: auto; margin: 0 auto 6px; }
+.preview .shell { fill: var(--shell); stroke: var(--shell-line); stroke-width: 1.5; }
+.preview .seam { stroke: var(--shell-line); stroke-width: 1.5; fill: none; }
+.preview .wheel { fill: #12161B; stroke: var(--shell-line); }
+.preview .logo-off { fill: #3A434E; }
+.glow-level { opacity: var(--level, 1); transition: opacity .3s; }
+.glow { opacity: 0; }
+.fx-static .glow.a { opacity: 1; }
+.fx-breathing .glow.a { animation: breathe 6s ease-in-out infinite; }
+.fx-breathing.dual .glow.b { animation: breathe 6s ease-in-out -3s infinite; }
+.fx-breathing.random .glow.a { animation: breathe 6s ease-in-out infinite, hue 12s linear infinite; }
+.fx-spectrum .glow.a { opacity: 1; animation: hue 8s linear infinite; }
+.fx-reactive .glow.a { animation: react 2.4s ease-out infinite; }
+@keyframes breathe { 0%, 100% { opacity: 0; } 25% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes hue { from { filter: hue-rotate(0deg); } to { filter: hue-rotate(360deg); } }
+@keyframes react { 0%, 8% { opacity: 1; } 45%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .glow { animation: none !important; }
+  .fx-breathing .glow.a, .fx-spectrum .glow.a, .fx-reactive .glow.a { opacity: .85; }
+}
+.light-caption { text-align: center; color: var(--mat-muted); font-size: 13px; margin: 0 0 18px; min-height: 1.5em; }
+
+.dpi-readout { display: flex; align-items: baseline; gap: 10px; border-top: 1px solid #2C3540; padding-top: 16px; }
+.dpi-readout .num { font-size: 52px; line-height: 1; font-weight: 640; letter-spacing: -0.03em; }
+.dpi-readout .unit { color: var(--mat-muted); font-size: 15px; }
+.facts { margin: 14px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 14px; }
+.facts dt { color: var(--mat-muted); }
+.facts dd { margin: 0; }
+
+/* ---------- control panel ---------- */
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-l); overflow: hidden; }
+.tabs { display: flex; gap: 4px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); }
+.tab {
+  appearance: none; border: 0; background: none; cursor: pointer;
+  padding: 10px 14px 11px; font-weight: 560; color: var(--muted);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tabpanel { padding: 6px 22px 8px; }
+.tabpanel[hidden] { display: none; }
+
+section.block { padding: 18px 0 20px; }
+section.block + section.block { border-top: 1px solid var(--line); }
+section.block h2 { font-size: 16px; font-weight: 640; margin: 0 0 4px; }
+.hint { color: var(--muted); font-size: 13.5px; margin: 0 0 14px; max-width: 60ch; }
+
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+.row > .lead { flex: 0 0 116px; color: var(--muted); }
+@media (max-width: 520px) { .row > .lead { flex-basis: 100%; } .row > span.lead:empty { display: none; } }
+
+input[type="number"] {
+  width: 9ch; padding: 7px 8px; border: 1px solid var(--line); border-radius: var(--radius-s);
+  background: var(--field); text-align: right;
+}
+input[type="number"]:invalid { border-color: var(--err); }
+input[type="range"] { flex: 1; min-width: 160px; max-width: 360px; accent-color: var(--accent); }
+input[type="color"] {
+  width: 46px; height: 34px; padding: 2px; border: 1px solid var(--line);
+  border-radius: var(--radius-s); background: var(--field); cursor: pointer;
+}
+.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+
+.btn {
+  appearance: none; cursor: pointer; border-radius: var(--radius-s);
+  padding: 8px 16px; font-weight: 600; border: 1px solid var(--line); background: var(--field);
+}
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn:disabled { opacity: .55; cursor: progress; filter: none; }
+.btn.small { padding: 5px 10px; font-weight: 500; font-size: 13.5px; }
+
+/* segmented radios */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-s); overflow: hidden; background: var(--field); }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { padding: 7px 13px; cursor: pointer; border-left: 1px solid var(--line); user-select: none; }
+.seg label:first-of-type { border-left: 0; }
+.seg input:checked + label { background: var(--accent-soft); color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.seg input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* DPI stages */
+.stages { display: grid; gap: 8px; margin: 6px 0 14px; }
+.stage { display: grid; grid-template-columns: auto 64px auto auto auto 1fr auto; align-items: center; gap: 10px; }
+.stage .name { color: var(--muted); }
+.stage .times { color: var(--muted); }
+.stage .bar { height: 6px; border-radius: 3px; background: var(--line); position: relative; min-width: 40px; }
+.stage .bar span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); opacity: .75; }
+.stage input[type="radio"] { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+.stage .remove { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: var(--radius-s); }
+.stage .remove:hover { color: var(--err); }
+@media (max-width: 520px) {
+  .stage { grid-template-columns: auto auto minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; }
+  .stage input[type="number"] { width: 100%; }
+  .stage .bar { display: none; }
+}
+
+/* footer of the panel */
+.foot {
+  border-top: 1px solid var(--line); padding: 14px 22px 16px;
+  display: flex; gap: 10px 20px; align-items: center; flex-wrap: wrap;
+}
+.status { flex: 1 1 260px; margin: 0; font-size: 14px; color: var(--muted); min-height: 1.5em; }
+.status.ok { color: var(--ok); }
+.status.err { color: var(--err); }
+
+/* Info */
+.info-list { display: grid; grid-template-columns: max-content 1fr; gap: 8px 22px; margin: 4px 0 18px; }
+.info-list dt { color: var(--muted); }
+.info-list dd { margin: 0; overflow-wrap: anywhere; }
+.info-list dd.missing { color: var(--err); }
+@media (max-width: 520px) {
+  .info-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .info-list dd { margin-bottom: 10px; }
+}
+.actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.vals { border-collapse: collapse; width: 100%; max-width: 640px; }
+.vals th, .vals td { text-align: left; padding: 7px 14px 7px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+.vals thead th { color: var(--muted); font-weight: 500; font-size: 13.5px; }
+.vals tbody th { color: var(--muted); font-weight: 400; white-space: nowrap; }
+.vals td.differs { color: var(--accent); font-weight: 600; }
+.vals tr:last-child th, .vals tr:last-child td { border-bottom: 0; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13.5px; }
+ul.plain { margin: 0; padding-left: 18px; max-width: 64ch; }
+ul.plain li { margin: 4px 0; }
+.collections { margin: 0; padding: 0; list-style: none; }
+.collections li { margin: 0 0 4px; }
+.collections .used { color: var(--ok); font-weight: 600; }
+.empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>Mouse Control</h1>
+    <select class="device-select" id="device" aria-label="Mouse to control" data-action>
+      <option value="cobra">Razer Cobra wired</option>
+      <option value="da-v2-mini">Razer DeathAdder V2 Mini</option>
+      <option value="g304">Logitech G304 LIGHTSPEED</option>
+      <option value="g502">Logitech G502 HERO</option>
+    </select>
+    <span class="conn" id="conn" data-state="wait" role="status">Connecting</span>
+    <span class="spacer"></span>
+    <button class="btn small" id="reconnect" data-action>Reconnect</button>
+  </header>
+
+  <div class="layout">
+    <!-- Live view of what the mouse reports -->
+    <aside class="mat" aria-label="Current mouse settings">
+      <svg class="preview" id="preview" viewBox="0 0 200 300" role="img" aria-labelledby="light-caption">
+        <defs>
+          <radialGradient id="under-a" cx="50%" cy="55%" r="50%">
+            <stop offset="0" style="stop-color: var(--glow-a, #888); stop-opacity: .75"/>
+            <stop offset="1" style="stop-color: var(--glow-a, #888); stop-opacity: 0"/>
+          </radialGradient>
+          <radialGradient id="under-b" cx="50%" cy="55%" r="50%">
+            <stop offset="0" style="stop-color: var(--glow-b, #888); stop-opacity: .75"/>
+            <stop offset="1" style="stop-color: var(--glow-b, #888); stop-opacity: 0"/>
+          </radialGradient>
+          <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+        </defs>
+        <g class="glow-level under">
+          <g class="glow a">
+            <ellipse cx="100" cy="165" rx="98" ry="138" fill="url(#under-a)"/>
+          </g>
+          <g class="glow b">
+            <ellipse cx="100" cy="165" rx="98" ry="138" fill="url(#under-b)"/>
+          </g>
+        </g>
+        <path class="shell" d="M100 24 C140 24 157 62 159 112 L161 198 C161 250 136 279 100 279 C64 279 39 250 39 198 L41 112 C43 62 60 24 100 24 Z"/>
+        <path class="seam" d="M100 26 L100 108 M42 110 Q100 126 158 110"/>
+        <rect class="wheel" x="94" y="48" width="12" height="32" rx="6"/>
+        <circle class="logo-off" cx="100" cy="206" r="13"/>
+        <g class="glow-level">
+          <g class="glow a"><circle cx="100" cy="206" r="16" style="fill: var(--glow-a, #888)" filter="url(#soft)"/><circle cx="100" cy="206" r="12" style="fill: var(--glow-a, #888)"/></g>
+          <g class="glow b"><circle cx="100" cy="206" r="16" style="fill: var(--glow-b, #888)" filter="url(#soft)"/><circle cx="100" cy="206" r="12" style="fill: var(--glow-b, #888)"/></g>
+        </g>
+      </svg>
+      <p class="light-caption" id="light-caption">Lighting not read yet</p>
+
+      <div class="dpi-readout">
+        <span class="num" id="dpi-big">–</span>
+        <span class="unit" id="dpi-unit">DPI</span>
+      </div>
+      <dl class="facts">
+        <dt>DPI stage</dt><dd id="fact-stage">–</dd>
+        <dt>Polling rate</dt><dd id="fact-poll">–</dd>
+        <dt>Firmware</dt><dd id="fact-fw">–</dd>
+        <dt data-flag="battery">Battery</dt><dd id="fact-bat" data-flag="battery">–</dd>
+      </dl>
+    </aside>
+
+    <main class="panel">
+      <div class="tabs" role="tablist" aria-label="Settings">
+        <button class="tab" role="tab" id="tab-perf" aria-controls="perf" aria-selected="true">Performance</button>
+        <button class="tab" role="tab" id="tab-light" aria-controls="light" aria-selected="false" tabindex="-1" data-flag="lighting">Lighting</button>
+        <button class="tab" role="tab" id="tab-info" aria-controls="info" aria-selected="false" tabindex="-1">Info</button>
+      </div>
+
+      <!-- Performance -->
+      <div class="tabpanel" role="tabpanel" id="perf" aria-labelledby="tab-perf">
+        <section class="block">
+          <h2>Sensitivity</h2>
+          <p class="hint" id="dpi-hint">200 to 8500 DPI in steps of 50. Values below 200 reset the Cobra to 1600, so they are blocked.</p>
+          <div class="row">
+            <label class="lead" for="dpi-x">DPI</label>
+            <input type="range" id="dpi-range" min="200" max="8500" step="50" value="800" aria-label="DPI slider">
+            <input type="number" id="dpi-x" min="200" max="8500" step="50" value="800">
+          </div>
+          <div class="row" data-family="razer">
+            <span class="lead"></span>
+            <label class="check"><input type="checkbox" id="dpi-split"> Set the Y axis separately</label>
+          </div>
+          <div class="row" id="dpi-y-row" hidden>
+            <label class="lead" for="dpi-y">Y axis</label>
+            <input type="number" id="dpi-y" min="200" max="8500" step="50" value="800">
+          </div>
+          <div class="row"><span class="lead"></span><button class="btn primary" id="apply-dpi" data-action>Apply DPI</button></div>
+        </section>
+
+        <section class="block">
+          <h2>DPI stages</h2>
+          <p class="hint" id="stages-hint">The DPI button under the scroll wheel cycles through these. Choose which stage is active now.</p>
+          <div class="stages" id="stages" role="radiogroup" aria-label="DPI stages"></div>
+          <div class="row" data-flag="sniper">
+            <label class="lead" for="shift-stage">Sniper stage</label>
+            <select id="shift-stage" class="device-select" style="font-weight:500"></select>
+            <span class="hint" style="margin:0">used while a button set to DPI shift is held</span>
+          </div>
+          <div class="actions">
+            <button class="btn" id="add-stage" type="button">Add stage</button>
+            <button class="btn primary" id="apply-stages" data-action>Apply stages</button>
+          </div>
+        </section>
+
+        <section class="block">
+          <h2>Polling rate</h2>
+          <p class="hint" id="poll-hint">How often the mouse reports its position to the computer.</p>
+          <div class="row">
+            <div class="seg" role="radiogroup" aria-label="Polling rate">
+              <input type="radio" name="poll" id="poll-125" value="125"><label for="poll-125">125 Hz</label>
+              <input type="radio" name="poll" id="poll-250" value="250" data-family="hidpp"><label for="poll-250" data-family="hidpp">250 Hz</label>
+              <input type="radio" name="poll" id="poll-500" value="500"><label for="poll-500">500 Hz</label>
+              <input type="radio" name="poll" id="poll-1000" value="1000" checked><label for="poll-1000">1000 Hz</label>
+            </div>
+            <button class="btn primary" id="apply-poll" data-action>Apply polling rate</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Lighting -->
+      <div class="tabpanel" role="tabpanel" id="light" aria-labelledby="tab-light" hidden>
+        <section class="block">
+          <h2 id="light-title">Logo lighting</h2>
+          <p class="hint" id="light-hint">The wired Cobra exposes one lighting zone, the logo and underglow.</p>
+          <div class="row" data-flag="zones">
+            <label class="lead">Zone</label>
+            <div class="seg" role="radiogroup" aria-label="Lighting zone" id="zone-seg">
+              <input type="radio" name="zone" id="zone-all" value="all" checked><label for="zone-all">Both</label>
+              <input type="radio" name="zone" id="zone-0" value="0"><label for="zone-0" id="zone-0-label">Zone 1</label>
+              <input type="radio" name="zone" id="zone-1" value="1"><label for="zone-1" id="zone-1-label">Zone 2</label>
+            </div>
+          </div>
+          <div class="row">
+            <label class="lead">Effect</label>
+            <div class="seg" role="radiogroup" aria-label="Effect">
+              <input type="radio" name="effect" id="fx-static" value="static" checked><label for="fx-static">Static</label>
+              <input type="radio" name="effect" id="fx-breathing" value="breathing"><label for="fx-breathing">Breathing</label>
+              <input type="radio" name="effect" id="fx-spectrum" value="spectrum"><label for="fx-spectrum" id="fx-spectrum-label">Spectrum</label>
+              <input type="radio" name="effect" id="fx-reactive" value="reactive" data-family="razer"><label for="fx-reactive" data-family="razer">Reactive</label>
+              <input type="radio" name="effect" id="fx-off" value="off"><label for="fx-off">Off</label>
+            </div>
+          </div>
+          <div class="row" id="row-breath">
+            <label class="lead">Colours</label>
+            <div class="seg" role="radiogroup" aria-label="Breathing colours">
+              <input type="radio" name="breath" id="br-0" value="0"><label for="br-0">Random</label>
+              <input type="radio" name="breath" id="br-1" value="1" checked><label for="br-1">One</label>
+              <input type="radio" name="breath" id="br-2" value="2"><label for="br-2">Two</label>
+            </div>
+          </div>
+          <div class="row" id="row-c1">
+            <label class="lead" for="c1">Colour</label>
+            <input type="color" id="c1" value="#00ff88">
+            <span id="c1-hex" class="hint" style="margin:0">#00ff88</span>
+          </div>
+          <div class="row" id="row-c2">
+            <label class="lead" for="c2">Second colour</label>
+            <input type="color" id="c2" value="#ff0066">
+            <span id="c2-hex" class="hint" style="margin:0">#ff0066</span>
+          </div>
+          <div class="row" id="row-speed">
+            <label class="lead">Speed</label>
+            <div class="seg" role="radiogroup" aria-label="Reactive speed">
+              <input type="radio" name="speed" id="sp-1" value="1"><label for="sp-1">1</label>
+              <input type="radio" name="speed" id="sp-2" value="2" checked><label for="sp-2">2</label>
+              <input type="radio" name="speed" id="sp-3" value="3"><label for="sp-3">3</label>
+              <input type="radio" name="speed" id="sp-4" value="4"><label for="sp-4">4</label>
+            </div>
+          </div>
+          <div class="row" id="row-period">
+            <label class="lead" for="period">Period</label>
+            <input type="number" id="period" min="1" max="20" step="0.5" value="8">
+            <span class="hint" style="margin:0">seconds per cycle (1 to 20)</span>
+          </div>
+          <div class="row"><span class="lead"></span><button class="btn primary" id="apply-light" data-action>Apply lighting</button></div>
+        </section>
+
+        <section class="block">
+          <h2>Brightness</h2>
+          <p class="hint" data-family="hidpp">Brightness applies to breathing and colour cycle, in the zone chosen above. For static lighting, choose a darker colour.</p>
+          <div class="row">
+            <input type="range" id="bright" min="0" max="100" step="1" value="100" aria-label="Brightness">
+            <output id="bright-out" for="bright">100%</output>
+            <button class="btn primary" id="apply-bright" data-action>Apply brightness</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Info -->
+      <div class="tabpanel" role="tabpanel" id="info" aria-labelledby="tab-info" hidden>
+        <section class="block">
+          <h2>Device details</h2>
+          <dl class="info-list" id="info-list"><dt>Status</dt><dd class="empty">Reading the mouse…</dd></dl>
+          <div class="actions">
+            <button class="btn primary" id="copy-info" type="button">Copy all details</button>
+            <button class="btn" id="refresh" data-action>Read settings again</button>
+          </div>
+        </section>
+        <div id="g-sections" data-family="hidpp"></div>
+        <section class="block" data-family="razer">
+          <h2>Saved and active values</h2>
+          <p class="hint">The mouse keeps a saved copy of each setting and the copy it is using now. They differ after a change applied without saving to memory.</p>
+          <table class="vals" id="vals"><tbody><tr><td class="empty">Not read yet</td></tr></tbody></table>
+        </section>
+        <section class="block" data-family="razer">
+          <h2>Firmware and mode</h2>
+          <dl class="info-list" id="fw-list"><dt>Status</dt><dd class="empty">Not read yet</dd></dl>
+        </section>
+        <section class="block" data-family="razer">
+          <h2>USB and HID</h2>
+          <p class="hint">Read from the USB descriptors Windows reports for the mouse.</p>
+          <dl class="info-list" id="usb-list"><dt>Status</dt><dd class="empty">Not read yet</dd></dl>
+        </section>
+        <section class="block" data-family="razer">
+          <h2>Capability and sensor replies</h2>
+          <p class="hint">The mouse answers these queries, but what the bytes mean isn't documented, so they are shown as received.</p>
+          <dl class="info-list" id="raw-list"><dt>Status</dt><dd class="empty">Not read yet</dd></dl>
+        </section>
+        <section class="block">
+          <h2>Published specifications</h2>
+          <p class="hint" id="spec-hint">From Razer and retailer spec sheets, not read from the mouse.</p>
+          <dl class="info-list" id="spec-list"></dl>
+        </section>
+        <section class="block">
+          <h2 id="unreadable-title">Not readable from the mouse</h2>
+          <p class="hint" id="unreadable-hint">These exist on the Cobra, but no documented command reads them:</p>
+          <ul class="plain" id="unreadable"></ul>
+        </section>
+        <section class="block">
+          <h2>Diagnostics</h2>
+          <p class="hint">Saves a JSON report of read-only queries: the HID collections, exact request and reply bytes, and decoded values. Nothing on the mouse is changed.</p>
+          <div class="actions">
+            <label class="check"><input type="checkbox" id="diag-serial"> Include the serial number</label>
+            <button class="btn" id="save-diag" data-action>Save diagnostics</button>
+          </div>
+        </section>
+      </div>
+
+      <div class="foot">
+        <label class="check" id="persist-label" title="When off, DPI, stages, lighting and brightness changes are not stored in the mouse's memory. Polling rate has no such option.">
+          <input type="checkbox" id="persist" checked> Save changes to the mouse's memory
+        </label>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const TOKEN = document.querySelector('meta[name="cobra-token"]').content;
+  let MIN_DPI = 200, MAX_DPI = 8500, STEP = 50;
+  const MAX_STAGES = 5;
+  const $ = (id) => document.getElementById(id);
+  const EFFECTS = ["static", "breathing", "spectrum", "reactive", "off"];
+  const EFFECT_LABEL = { static: "Static", breathing: "Breathing", spectrum: "Spectrum", reactive: "Reactive", off: "Off", wave: "Wave", custom: "Custom" };
+
+  let busy = false;
+  let snap = null;                 // last snapshot from the mouse
+  let details = null;              // full read-only report from /api/details
+  let detailsError = null;
+  let detailsStale = false;        // a setting changed since details were read
+  let stages = [{ x: 800, y: 800 }];
+  let activeStage = 0;
+
+  // ---------- mice this page can control ----------
+  // The two Razer mice share one protocol ("razer"); the G304 speaks Logitech
+  // HID++ through its receiver ("hidpp"). Specifications are from the makers'
+  // published spec sheets, not read from the mouse.
+  const RAZER_UNREADABLE = [
+    "Button assignments and macros for the 6 programmable buttons.",
+    "The rest of the onboard profile beyond DPI, stages, polling and lighting.",
+    "Lift-off distance. The mouse answers a calibration query, but what its reply means isn't known.",
+    "Live button presses and movement. Windows reserves the mouse's input reports for itself.",
+  ];
+  const RAZER_TEXT = {
+    family: "razer", vid: 0x1532, minDpi: 200, maxDpi: 8500, step: 50, lighting: true,
+    lightTitle: "Logo lighting",
+    stagesHint: "The DPI button under the scroll wheel cycles through these. Choose which stage is active now.",
+    pollHint: "How often the mouse reports its position to the computer.",
+    persistTitle: "When off, DPI, stages, lighting and brightness changes are not stored in the mouse's memory. Polling rate has no such option.",
+    specHint: "From Razer and retailer spec sheets, not read from the mouse.",
+    unreadable: RAZER_UNREADABLE,
+  };
+  const PROFILES = {
+    "cobra": {
+      ...RAZER_TEXT,
+      name: "Razer Cobra wired", short: "Cobra", pid: 0x00a3, underglow: true,
+      dpiHint: "200 to 8500 DPI in steps of 50. Values below 200 reset the Cobra to 1600, so they are blocked.",
+      lightHint: "The wired Cobra exposes one lighting zone, the logo and underglow.",
+      specs: [
+        ["Sensor", "8500 DPI optical sensor, adjustable in 50 DPI steps"],
+        ["Tracking", "Up to 300 IPS and 35 G acceleration"],
+        ["Polling rate", "Up to 1000 Hz"],
+        ["Switches", "Razer Optical Mouse Switches Gen-3, rated for 90 million clicks"],
+        ["Buttons", "6 programmable"],
+        ["Onboard memory", "1 profile"],
+        ["Lighting", "Razer Chroma RGB with gradient underglow"],
+        ["Cable", "Razer Speedflex, USB Type-C to Type-A"],
+        ["Feet", "100% PTFE"],
+        ["Size", "119.6 × 62.5 × 38.1 mm"],
+        ["Weight", "58 g without the cable"],
+        ["Part number", "RZ01-04650100, with a suffix that varies by region"],
+      ],
+    },
+    "da-v2-mini": {
+      ...RAZER_TEXT,
+      name: "Razer DeathAdder V2 Mini", short: "DeathAdder V2 Mini", pid: 0x008c, underglow: false,
+      dpiHint: "200 to 8500 DPI in steps of 50. The Cobra's 200 DPI minimum is kept here too, because lower values haven't been tested on this mouse.",
+      lightHint: "The DeathAdder V2 Mini has one lighting zone, the logo on the palm.",
+      specs: [
+        ["Sensor", "8500 DPI Razer optical sensor (PixArt PAW3359)"],
+        ["Tracking", "Up to 300 IPS and 35 G acceleration"],
+        ["Polling rate", "Up to 1000 Hz"],
+        ["Switches", "Razer Optical Mouse Switches, rated for 50 million clicks"],
+        ["Buttons", "6 programmable"],
+        ["Onboard memory", "1 profile"],
+        ["Lighting", "Razer Chroma RGB logo"],
+        ["Cable", "Razer Speedflex, fixed, USB Type-A"],
+        ["Feet", "100% PTFE"],
+        ["Size", "114.2 × 56.2 × 38.0 mm"],
+        ["Weight", "62 g without the cable"],
+        ["Part number", "RZ01-03340100, with a suffix that varies by region"],
+      ],
+    },
+    "g304": {
+      family: "hidpp", vid: 0x046d, pid: 0xc53f, minDpi: 200, maxDpi: 12000, step: 50, battery: true,
+      // Fixed by the mouse's firmware; seen on a real G304, not read over USB.
+      stageColours: [["Yellow", "#f2c200"], ["White", "#f4f6f8"], ["Red", "#ff3030"], ["Pink/purple", "#d24bd6"], ["Blue", "#2f6bff"]],
+      name: "Logitech G304 LIGHTSPEED", short: "G304", underglow: false,
+      dpiHint: "200 to 12000 DPI in steps of 50, the range the mouse reports. One value covers both axes. With saving on, this also replaces the active stage's value in the onboard profile.",
+      lightHint: "",
+      stagesHint: "The DPI button behind the scroll wheel cycles through these. The selected stage becomes active now and is also the stage the mouse starts with. Stages are stored only in the onboard profile.",
+      pollHint: "How often the mouse reports its position. The G304 stores this only in its onboard profile, so saving must be on.",
+      persistTitle: "G304: DPI and the active stage can change without saving. DPI stages and polling rate exist only in the onboard profile, so they need saving on. Before each save the old profile is copied to the g304-backups folder.",
+      specHint: "From Logitech and retailer spec sheets and the labels on the mouse and receiver, not read over USB.",
+      unreadable: [
+        "Live button presses and movement. Windows reserves the mouse's input reports for itself.",
+        "An exact battery percentage or voltage. The G304 reports only a few coarse levels.",
+        "What the power-mode reply (feature 0x8090) and some profile bytes mean. Logitech hasn't documented them, so they are shown as raw bytes.",
+        "Button assignments are read and shown, but this page doesn't change them.",
+        "Lighting. The LED shows the DPI stage in a fixed colour (1 yellow, 2 white, 3 red, 4 pink/purple, 5 blue) and glows blue at power-on. The firmware lists colour effects, but setting them changes nothing visible, so the Info tab only shows them.",
+      ],
+      specs: [
+        ["Sensor", "Logitech HERO, 200 to 12,000 DPI"],
+        ["Tracking", "Over 400 IPS and 40 G acceleration"],
+        ["Polling rate", "Up to 1000 Hz (1 ms) over LIGHTSPEED wireless"],
+        ["Buttons", "6 programmable"],
+        ["Onboard memory", "1 profile"],
+        ["Battery", "1 AA, up to 250 hours in performance mode"],
+        ["Receiver", "LIGHTSPEED USB receiver, stored inside the mouse"],
+        ["Size", "116.6 × 62.15 × 38.2 mm"],
+        ["Weight", "99 g with the AA battery"],
+        ["Model numbers (label)", "Mouse M-R0071, receiver C-U0008"],
+        ["Part number (label)", "810-005999"],
+        ["Serial numbers", "The serials printed on the labels aren't readable over USB. The serials on the Info tab are the electronic IDs the mouse and receiver use over the air, so they don't match the labels."],
+      ],
+    },
+    "g502": {
+      family: "hidpp", vid: 0x046d, pid: 0xc08b, minDpi: 100, maxDpi: 25600, step: 50,
+      lighting: true, zones: true, sniper: true, zoneNames: ["DPI lights", "Logo"],
+      name: "Logitech G502 HERO", short: "G502", underglow: false, lightTitle: "Lighting",
+      dpiHint: "100 to 25600 DPI in steps of 50, the range the mouse reports. One value covers both axes. With saving on, this also replaces the active stage's value in the active onboard profile.",
+      lightHint: "Two RGB zones: the DPI indicator lights and the G logo. With saving on, lighting is also stored in the active onboard profile; without it, it lasts until the mouse is unplugged. Windows Dynamic Lighting can take the lights over: if it does, turn the G502 off under Settings > Personalization > Dynamic Lighting.",
+      stagesHint: "Buttons set to DPI up, down or cycle step through these (the Info tab lists what each button does in the active profile). The selected stage becomes active now and is also the stage the mouse starts with. Stages are stored only in the active onboard profile.",
+      pollHint: "How often the mouse reports its position. The G502 stores this only in its onboard profile, so saving must be on.",
+      persistTitle: "G502: DPI, the active stage and lighting can change without saving. DPI stages, the sniper stage and polling rate exist only in the onboard profile, so they need saving on. Before each save the old profile is copied to the g502-backups folder.",
+      specHint: "From Logitech and retailer spec sheets, not read from the mouse.",
+      unreadable: [
+        "Live button presses and movement. Windows reserves the mouse's input reports for itself.",
+        "Button assignments, the G-Shift layer and macros are read and shown, but this page doesn't change them.",
+        "Profiles other than the active one are shown, but this page doesn't edit, enable or switch them.",
+        "The tunable weights and the wheel's free-spin switch are mechanical, so the mouse can't report them.",
+      ],
+      specs: [
+        ["Sensor", "Logitech HERO; the mouse reports 100 to 25,600 DPI (it launched at 16,000 and gained the higher range in a firmware update)"],
+        ["Tracking", "Over 400 IPS and 40 G acceleration"],
+        ["Polling rate", "Up to 1000 Hz (1 ms)"],
+        ["Buttons", "11 programmable"],
+        ["Onboard memory", "5 profiles"],
+        ["Lighting", "LIGHTSYNC RGB, 2 zones: DPI indicator lights and G logo"],
+        ["Weight", "121 g, plus up to 18 g of removable weights (5 × 3.6 g)"],
+        ["Size", "132 × 75 × 40 mm"],
+        ["Cable", "2.1 m, braided"],
+      ],
+    },
+  };
+  let device = "cobra";
+  const profile = () => PROFILES[device] || PROFILES.cobra;
+  const isHidpp = () => profile().family === "hidpp";
+  const usbIdText = () => profile().vid.toString(16).toUpperCase().padStart(4, "0") + ":" + profile().pid.toString(16).toUpperCase().padStart(4, "0");
+  const effectLabel = (e) => (e === "spectrum" && isHidpp() ? "Colour cycle" : EFFECT_LABEL[e] || e);
+
+  // ---------- small helpers ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
+  };
+  function setStatus(text, kind) {
+    const el = $("status");
+    el.textContent = text || "";
+    el.className = "status" + (kind ? " " + kind : "");
+  }
+  function radioValue(name) {
+    const el = document.querySelector(`input[name="${name}"]:checked`);
+    return el ? el.value : null;
+  }
+  function setRadio(name, value) {
+    const el = document.querySelector(`input[name="${name}"][value="${value}"]`);
+    if (el) el.checked = true;
+  }
+  function roundDpi(v) {
+    const n = Math.round(Number(v) / STEP) * STEP;
+    return Math.min(MAX_DPI, Math.max(MIN_DPI, Number.isFinite(n) ? n : MIN_DPI));
+  }
+  function dpiText(pair) {
+    return pair[0] === pair[1] ? `${pair[0]}` : `${pair[0]} × ${pair[1]}`;
+  }
+  const persist = () => $("persist").checked;
+
+  // ---------- talking to the local helper ----------
+  async function api(method, path, body) {
+    const opts = { method, headers: { "X-Cobra-Token": TOKEN } };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    let res, json;
+    try {
+      res = await fetch(path, opts);
+    } catch {
+      showConnection({ connected: false, helperDown: true });
+      throw new Error("The helper isn't running. Start cobra_web.py again, then reload this page.");
+    }
+    try { json = await res.json(); } catch { throw new Error(`The helper sent an unexpected reply (HTTP ${res.status}).`); }
+    showConnection(json);
+    if (method === "POST" && path !== "/api/reconnect") detailsStale = true;
+    if (!json.ok) throw new Error(json.error || `Request failed (HTTP ${res.status}).`);
+    return json.data;
+  }
+
+  function showConnection(info) {
+    // The helper is the source of truth for which mouse is selected.
+    if (info.device && PROFILES[info.device] && info.device !== device) {
+      device = info.device;
+      renderProfile();
+    }
+    const el = $("conn");
+    if (info.helperDown) { el.dataset.state = "off"; el.textContent = "Helper stopped"; return; }
+    if (info.demo) { el.dataset.state = "demo"; el.textContent = "Simulated mouse (demo)"; return; }
+    el.dataset.state = info.connected ? "on" : "off";
+    el.textContent = info.connected ? "Connected" : "Not connected";
+  }
+
+  async function task(label, fn) {
+    if (busy) return;
+    busy = true;
+    document.querySelectorAll("[data-action]").forEach((b) => (b.disabled = true));
+    setStatus(label + "…");
+    try {
+      const message = await fn();
+      setStatus(message, "ok");
+    } catch (e) {
+      setStatus(e.message, "err");
+    } finally {
+      busy = false;
+      document.querySelectorAll("[data-action]").forEach((b) => (b.disabled = false));
+    }
+  }
+
+  // ---------- tabs ----------
+  const tabs = [...document.querySelectorAll(".tab")];
+  function selectTab(tab, focus) {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute("aria-selected", on);
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute("aria-controls")).hidden = !on;
+    });
+    if (focus) tab.focus();
+    store.set("cobra.tab", tab.id);
+    if (tab.id === "tab-info" && detailsStale && !busy) {
+      task("Reading details", async () => { await loadDetails(); return detailsError ? `Some details couldn't be read: ${detailsError}` : "Details read from the mouse."; });
+    }
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => selectTab(t));
+    t.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        const shown = tabs.filter((x) => !x.hidden);
+        const at = shown.indexOf(t);
+        const next = shown[(at + (e.key === "ArrowRight" ? 1 : shown.length - 1)) % shown.length];
+        selectTab(next, true);
+        e.preventDefault();
+      }
+    });
+  });
+  const savedTab = $(store.get("cobra.tab", "tab-perf"));
+  if (savedTab && tabs.includes(savedTab)) selectTab(savedTab);
+
+  // ---------- DPI ----------
+  const dpiX = $("dpi-x"), dpiY = $("dpi-y"), dpiRange = $("dpi-range"), dpiSplit = $("dpi-split");
+  dpiRange.addEventListener("input", () => { dpiX.value = dpiRange.value; if (!dpiSplit.checked) dpiY.value = dpiRange.value; });
+  dpiX.addEventListener("input", () => { dpiRange.value = dpiX.value; if (!dpiSplit.checked) dpiY.value = dpiX.value; });
+  dpiSplit.addEventListener("change", () => { $("dpi-y-row").hidden = !dpiSplit.checked; if (!dpiSplit.checked) dpiY.value = dpiX.value; });
+  function showDpiControls(pair) {
+    dpiX.value = pair[0]; dpiRange.value = pair[0]; dpiY.value = pair[1];
+    dpiSplit.checked = pair[0] !== pair[1];
+    $("dpi-y-row").hidden = !dpiSplit.checked;
+  }
+  function readDpiInput(el, name) {
+    const v = Number(el.value);
+    if (!Number.isInteger(v) || v < MIN_DPI || v > MAX_DPI) throw new Error(`${name} must be a whole number from ${MIN_DPI} to ${MAX_DPI}.`);
+    return v;
+  }
+  $("apply-dpi").addEventListener("click", () => task("Applying DPI", async () => {
+    const x = readDpiInput(dpiX, "DPI");
+    const y = dpiSplit.checked ? readDpiInput(dpiY, "Y-axis DPI") : null;
+    const data = await api("POST", "/api/dpi", { x, y, persist: persist() });
+    snap = Object.assign(snap || {}, { dpi: data.readback });
+    showDpiControls(data.readback);
+    renderMat();
+    const asked = data.requested;
+    return `DPI applied. The mouse reports ${dpiText(data.readback)}` +
+      (asked[0] !== data.readback[0] || asked[1] !== data.readback[1] ? ` (asked for ${dpiText(asked)}).` : ".");
+  }));
+
+  // ---------- DPI stages ----------
+  function renderStages() {
+    const box = $("stages");
+    box.textContent = "";
+    stages.forEach((s, i) => {
+      const row = document.createElement("div");
+      row.className = "stage";
+      const radio = Object.assign(document.createElement("input"), { type: "radio", name: "active-stage", checked: i === activeStage });
+      radio.setAttribute("aria-label", `Make stage ${i + 1} active`);
+      radio.addEventListener("change", () => { activeStage = i; });
+      const name = Object.assign(document.createElement("span"), { className: "name", textContent: `Stage ${i + 1}` });
+      const led = (profile().stageColours || [])[i];
+      if (led) {
+        const dot = Object.assign(document.createElement("span"), { className: "swatch", title: `The LED shows ${led[0].toLowerCase()} for stage ${i + 1}` });
+        dot.style.background = led[1];
+        dot.setAttribute("role", "img");
+        dot.setAttribute("aria-label", `LED colour ${led[0]}`);
+        name.prepend(dot);
+      }
+      const x = Object.assign(document.createElement("input"), { type: "number", min: MIN_DPI, max: MAX_DPI, step: STEP, value: s.x });
+      x.setAttribute("aria-label", `Stage ${i + 1} DPI, X axis`);
+      const times = Object.assign(document.createElement("span"), { className: "times", textContent: "×" });
+      const y = Object.assign(document.createElement("input"), { type: "number", min: MIN_DPI, max: MAX_DPI, step: STEP, value: s.y, className: "y-axis" });
+      y.setAttribute("aria-label", `Stage ${i + 1} DPI, Y axis`);
+      const bar = document.createElement("div");
+      bar.className = "bar";
+      const fill = document.createElement("span");
+      bar.appendChild(fill);
+      const sizeBar = () => { fill.style.width = Math.max(4, Math.min(100, (Number(s.x) / MAX_DPI) * 100)) + "%"; };
+      sizeBar();
+      x.addEventListener("input", () => {
+        if (Number(s.y) === Number(s.x) || isHidpp()) { s.y = x.value; y.value = x.value; }
+        s.x = x.value; sizeBar();
+      });
+      y.addEventListener("input", () => { s.y = y.value; });
+      const remove = Object.assign(document.createElement("button"), { type: "button", className: "remove", textContent: "✕", title: `Remove stage ${i + 1}` });
+      remove.setAttribute("aria-label", `Remove stage ${i + 1}`);
+      remove.disabled = stages.length === 1;
+      remove.addEventListener("click", () => {
+        stages.splice(i, 1);
+        if (activeStage >= stages.length) activeStage = stages.length - 1;
+        else if (activeStage > i) activeStage -= 1;
+        renderStages();
+      });
+      row.append(radio, name, x, times, y, bar, remove);
+      box.appendChild(row);
+    });
+    $("add-stage").disabled = stages.length >= MAX_STAGES;
+    renderShiftSelect();
+  }
+  $("add-stage").addEventListener("click", () => {
+    if (stages.length >= MAX_STAGES) return;
+    const last = stages[stages.length - 1];
+    const next = roundDpi(Math.min(MAX_DPI, Number(last.x) * 2 || 800));
+    stages.push({ x: next, y: next });
+    renderStages();
+  });
+  function showStages(d) {
+    if (!d || !Array.isArray(d.stages) || !d.stages.length) return;
+    stages = d.stages.map((s) => ({ x: s.x, y: s.y }));
+    activeStage = Math.min(Math.max((d.active || 1) - 1, 0), stages.length - 1);
+    if (d.shift) $("shift-stage").dataset.want = d.shift;
+    renderStages();
+  }
+  // The G502's sniper (DPI shift) stage: one of the stages.
+  function renderShiftSelect() {
+    const select = $("shift-stage");
+    if (!profile().sniper) return;
+    const keep = Number(select.dataset.want) || Number(select.value) || 1;
+    delete select.dataset.want;
+    select.textContent = "";
+    stages.forEach((s, i) => select.appendChild(Object.assign(document.createElement("option"), { value: i + 1, textContent: `Stage ${i + 1} (${s.x} DPI)` })));
+    select.value = String(Math.min(keep, stages.length));
+  }
+  $("apply-stages").addEventListener("click", () => task("Applying stages", async () => {
+    const list = stages.map((s, i) => {
+      const x = Number(s.x), y = Number(s.y);
+      for (const [v, axis] of [[x, "X"], [y, "Y"]]) {
+        if (!Number.isInteger(v) || v < MIN_DPI || v > MAX_DPI) throw new Error(`Stage ${i + 1} ${axis} must be a whole number from ${MIN_DPI} to ${MAX_DPI}.`);
+      }
+      return [x, y];
+    });
+    const body = { stages: list, active: activeStage + 1, persist: persist() };
+    if (profile().sniper) body.shift = Number($("shift-stage").value);
+    const data = await api("POST", "/api/stages", body);
+    snap = Object.assign(snap || {}, { dpi_stages: data });
+    // The active stage sets the live DPI too.
+    const live = data.active && data.stages[data.active - 1];
+    if (live) { snap.dpi = [live.x, live.y]; showDpiControls(snap.dpi); }
+    showStages(data);
+    renderMat();
+    return `Stages applied. The mouse reports ${data.stages.map((s) => dpiText([s.x, s.y])).join(", ")}, with stage ${data.active} active.`;
+  }));
+
+  // ---------- polling ----------
+  $("apply-poll").addEventListener("click", () => task("Applying polling rate", async () => {
+    const hz = Number(radioValue("poll"));
+    const data = await api("POST", "/api/poll", { hz, persist: persist() });
+    snap = Object.assign(snap || {}, { polling_hz: data.readback });
+    setRadio("poll", data.readback);
+    renderMat();
+    return `Polling rate applied. The mouse reports ${data.readback} Hz.`;
+  }));
+
+  // ---------- lighting ----------
+  // How many colours the chosen effect takes on the selected mouse.
+  function colourCount(fx) {
+    if (isHidpp()) return fx === "static" || fx === "breathing" ? 1 : 0;
+    return fx === "static" || fx === "reactive" ? 1 : fx === "breathing" ? Number(radioValue("breath")) : 0;
+  }
+  function updateLightingRows() {
+    const fx = radioValue("effect");
+    const colours = colourCount(fx);
+    $("row-breath").hidden = fx !== "breathing" || isHidpp();
+    $("row-c1").hidden = colours < 1;
+    $("row-c2").hidden = colours < 2;
+    $("row-speed").hidden = fx !== "reactive" || isHidpp();
+    $("row-period").hidden = !isHidpp() || !(fx === "breathing" || fx === "spectrum");
+    $("row-c1").querySelector("label").textContent = colours === 2 ? "First colour" : "Colour";
+  }
+  // G502: the zone chosen for lighting changes ("all" or a zone index).
+  const zoneChoice = () => (profile().zones ? radioValue("zone") : undefined);
+  function zoneLive(zone) {
+    const zones = (snap && snap.lighting_zones) || [];
+    const z = zone === "all" || zone === undefined ? zones.find((x) => x.location === 2) || zones[0] : zones.find((x) => String(x.index) === String(zone));
+    return z && z.live;
+  }
+  document.querySelectorAll('input[name="zone"]').forEach((el) => el.addEventListener("change", () => {
+    const live = zoneLive(radioValue("zone"));
+    if (live) { showLightingControls(live); if (typeof live.intensity === "number") { bright.value = live.intensity; $("bright-out").textContent = live.intensity + "%"; } }
+  }));
+  // After a G502 change, keep the per-zone copy the page shows in step.
+  function rememberZone(zone, live) {
+    if (!snap || !Array.isArray(snap.lighting_zones)) return;
+    snap.lighting_zones.forEach((z) => { if (zone === "all" || String(z.index) === String(zone)) z.live = live; });
+    const logo = zoneLive("all");
+    if (logo) {
+      snap.lighting = logo;
+      snap.brightness_percent = logo.effect === "off" ? 0 : logo.intensity || 100;
+    }
+  }
+  document.querySelectorAll('input[name="effect"], input[name="breath"]').forEach((el) => el.addEventListener("change", updateLightingRows));
+  ["c1", "c2"].forEach((id) => $(id).addEventListener("input", () => { $(id + "-hex").textContent = $(id).value; }));
+  function showLightingControls(l) {
+    if (!l) return;
+    if (EFFECTS.includes(l.effect)) setRadio("effect", l.effect);
+    (l.colours || []).slice(0, 2).forEach((c, i) => { $("c" + (i + 1)).value = c; $("c" + (i + 1) + "-hex").textContent = c; });
+    if (l.effect === "breathing" && [0, 1, 2].includes(l.colour_count)) setRadio("breath", l.colour_count);
+    if (l.effect === "reactive" && [1, 2, 3, 4].includes(l.speed)) setRadio("speed", l.speed);
+    if (typeof l.period_ms === "number" && l.period_ms) $("period").value = l.period_ms / 1000;
+    updateLightingRows();
+  }
+  $("apply-light").addEventListener("click", () => task("Applying lighting", async () => {
+    const effect = radioValue("effect");
+    const all = [$("c1").value, $("c2").value];
+    const body = { effect, colors: all.slice(0, colourCount(effect)), speed: Number(radioValue("speed")), persist: persist() };
+    if (isHidpp()) {
+      body.zone = zoneChoice();
+      if (effect === "breathing" || effect === "spectrum") {
+        const seconds = Number($("period").value);
+        if (!(seconds >= 1 && seconds <= 20)) throw new Error("The period must be from 1 to 20 seconds.");
+        body.period_ms = Math.round(seconds * 1000);
+      }
+    }
+    const data = await api("POST", "/api/lighting", body);
+    if (isHidpp()) rememberZone(body.zone, data);
+    else snap = Object.assign(snap || {}, { lighting: data });
+    showLightingControls(data);
+    renderMat();
+    const shown = effectLabel(data.effect);
+    return `Lighting applied. The mouse reports ${shown.toLowerCase()}` +
+      (data.effect !== effect ? ` (asked for ${effect}).` : ".");
+  }));
+  const bright = $("bright");
+  bright.addEventListener("input", () => { $("bright-out").textContent = bright.value + "%"; });
+  $("apply-bright").addEventListener("click", () => task("Applying brightness", async () => {
+    const body = { percent: Number(bright.value), persist: persist() };
+    if (isHidpp()) body.zone = zoneChoice();
+    const data = await api("POST", "/api/brightness", body);
+    if (isHidpp()) {
+      (snap.lighting_zones || []).forEach((z) => {
+        if ((body.zone === "all" || String(z.index) === String(body.zone)) && z.live && ["breathing", "spectrum"].includes(z.live.effect)) z.live.intensity = data.readback;
+      });
+    }
+    snap = Object.assign(snap || {}, { brightness_percent: data.readback });
+    bright.value = data.readback; $("bright-out").textContent = data.readback + "%";
+    renderMat();
+    return `Brightness applied. The mouse reports ${data.readback}%.`;
+  }));
+
+  // ---------- the mat (left column) ----------
+  function renderMat() {
+    const s = snap || {};
+    const svg = $("preview");
+    const l = s.lighting;
+    svg.classList.remove("fx-static", "fx-breathing", "fx-spectrum", "fx-reactive", "dual", "random");
+    const level = typeof s.brightness_percent === "number" ? Math.max(0.08, s.brightness_percent / 100) : 1;
+    svg.style.setProperty("--level", s.brightness_percent === 0 ? 0 : level);
+    let caption = isHidpp() ? "Status LED: shows the DPI stage and the power-on glow" : "Lighting not read yet";
+    const stageLed = isHidpp() && s.dpi_stages && s.dpi_stages.active ? (profile().stageColours || [])[s.dpi_stages.active - 1] : null;
+    if (stageLed) {
+      // The G304's LED colour follows the active DPI stage.
+      svg.style.setProperty("--glow-a", stageLed[1]);
+      svg.classList.add("fx-static");
+      caption = `Status LED: ${stageLed[0].toLowerCase()} for stage ${s.dpi_stages.active}`;
+    } else if (l) {
+      const colours = l.colours || [];
+      svg.style.setProperty("--glow-a", colours[0] || "#ff3b3b");
+      svg.style.setProperty("--glow-b", colours[1] || colours[0] || "#3b6bff");
+      if (["static", "breathing", "spectrum", "reactive"].includes(l.effect)) svg.classList.add("fx-" + l.effect);
+      if (l.effect === "breathing" && l.colour_count === 2) svg.classList.add("dual");
+      if (l.effect === "breathing" && l.colour_count === 0) svg.classList.add("random");
+      const name = effectLabel(l.effect);
+      caption = l.effect === "off" ? "Lighting off"
+        : `${name}${colours.length ? " in " + colours.join(" and ") : ""}` +
+          (typeof s.brightness_percent === "number" ? `, ${s.brightness_percent}% brightness` : "");
+    }
+    $("light-caption").textContent = caption;
+
+    if (Array.isArray(s.dpi)) {
+      $("dpi-big").textContent = s.dpi[0];
+      $("dpi-unit").textContent = s.dpi[0] === s.dpi[1] ? "DPI" : `× ${s.dpi[1]} DPI`;
+    } else {
+      $("dpi-big").textContent = "–"; $("dpi-unit").textContent = "DPI";
+    }
+    const st = s.dpi_stages;
+    $("fact-stage").textContent = st && st.count ? `${st.active || "custom"} of ${st.count}` : "–";
+    $("fact-poll").textContent = s.polling_hz ? `${s.polling_hz} Hz` : "–";
+    $("fact-fw").textContent = s.firmware || "–";
+    $("fact-bat").textContent = s.battery ? `${s.battery.percent}%, ${s.battery.status.toLowerCase()}` : "–";
+    renderInfo();
+  }
+
+  // ---------- Info ----------
+  // Third entry: show only for that protocol family, or only when the mouse's
+  // profile has that flag (battery, lighting, zones, stageColours, sniper).
+  const INFO_FIELDS = [
+    ["Device", (s) => `${s.device || profile().name} (USB ${s.usb_id || usbIdText()}${s.transport === "receiver" ? ", through its receiver" : ""})`],
+    ["Firmware", (s) => s.firmware],
+    ["Serial", (s) => s.serial, "razer"],
+    ["Serial", (s) => s.serial, "battery"],
+    ["Unit ID", (s) => s.serial, "zones"],
+    ["Battery", (s) => s.battery ? `${s.battery.percent}% (${s.battery.status})` : undefined, "battery"],
+    ["Active profile", (s) => s.profile_number, "zones"],
+    ["DPI", (s) => Array.isArray(s.dpi) ? (isHidpp() ? `${s.dpi[0]}` : `${s.dpi[0]} × ${s.dpi[1]}`) : undefined],
+    ["DPI stages", (s) => s.dpi_stages ? `${s.dpi_stages.stages.map((x) => dpiText([x.x, x.y])).join(", ")} (active ${s.dpi_stages.active || "none"})` : undefined],
+    ["Power-on stage", (s) => s.dpi_stages && s.dpi_stages.default ? `${s.dpi_stages.default}` : undefined, "hidpp"],
+    ["Sniper stage", (s) => s.dpi_stages && s.dpi_stages.shift ? `${s.dpi_stages.shift}` : undefined, "sniper"],
+    ["Polling rate", (s) => s.polling_hz ? `${s.polling_hz} Hz` : undefined],
+    ["Lighting", (s) => s.lighting ? `${effectLabel(s.lighting.effect)}${(s.lighting.colours || []).length ? " " + s.lighting.colours.join(", ") : ""}` : undefined, "razer"],
+    ["Brightness", (s) => typeof s.brightness_percent === "number" ? `${s.brightness_percent}%` : undefined, "razer"],
+    ["Lighting now", (s) => (s.lighting_zones || []).map((z) => `${z.name}: ${describeLed(z.live)}`).join("; ") || undefined, "zones"],
+    ["Saved lighting", (s) => (s.lighting_zones || []).map((z) => `${z.name}: ${describeLed(z.saved)}`).join("; ") || undefined, "zones"],
+    ["LED", () => "Shows the DPI stage: 1 yellow, 2 white, 3 red, 4 pink/purple, 5 blue. Glows blue for a while at power-on. Not adjustable.", "stageColours"],
+  ];
+  function describeLed(l) {
+    if (!l) return "not read";
+    const parts = [effectLabel(l.effect)];
+    if ((l.colours || []).length) parts.push(l.colours.join(", "));
+    if (typeof l.period_ms === "number" && l.effect !== "static" && l.effect !== "off") parts.push(`${l.period_ms / 1000} s`);
+    if (typeof l.intensity === "number" && (l.effect === "breathing" || l.effect === "spectrum")) parts.push(`${l.intensity}%`);
+    return parts.join(", ");
+  }
+  const ERROR_KEYS = { Firmware: "firmware", Serial: "serial", "Unit ID": "serial", Battery: "battery", "Active profile": "profile_number", DPI: "dpi", "DPI stages": "dpi_stages", "Power-on stage": "dpi_stages", "Sniper stage": "dpi_stages", "Polling rate": "polling_hz", Lighting: "lighting", Brightness: "brightness_percent", "Lighting now": "lighting_zones", "Saved lighting": "lighting_zones" };
+  let infoError = null;
+  // Does a field (or element) tagged with `tag` apply to the selected mouse?
+  const applies = (tag) => !tag || tag === profile().family || !!profile()[tag];
+
+  function infoRows() {
+    if (!snap) return [];
+    return INFO_FIELDS.filter((f) => applies(f[2])).map(([label, get]) => {
+      const value = get(snap);
+      const err = snap.errors && snap.errors[ERROR_KEYS[label]];
+      return { label, value: value !== undefined ? String(value) : err ? `unavailable (${err})` : "not read", missing: value === undefined };
+    });
+  }
+  function renderInfo() {
+    const list = $("info-list");
+    list.textContent = "";
+    const add = (label, value, cls) => {
+      const dt = document.createElement("dt"); dt.textContent = label;
+      const dd = document.createElement("dd"); dd.textContent = value; if (cls) dd.className = cls;
+      list.append(dt, dd);
+    };
+    if (!snap) { add("Status", infoError || "Reading the mouse…", infoError ? "missing" : "empty"); return; }
+    infoRows().forEach((r) => add(r.label, r.value, r.missing ? "missing" : ""));
+  }
+  // ---------- full details (Info tab sections) ----------
+  const USAGE_NAMES = { "1:2": "Generic Desktop, mouse", "1:6": "Generic Desktop, keyboard", "1:128": "Generic Desktop, system control", "12:1": "Consumer control" };
+  const MODE_NAMES = { 0: "Normal", 2: "Factory test", 3: "Driver (software controls the mouse)" };
+  const hex4 = (n) => "0x" + Number(n).toString(16).toUpperCase().padStart(4, "0");
+  const bcd = (n) => (typeof n === "number" ? `${(n >> 8).toString(16)}.${(n & 255).toString(16).padStart(2, "0")}` : undefined);
+  function usageName(page, usage) {
+    if (typeof page !== "number") return "usage not reported";
+    if (page >= 0xff00) return `Vendor-defined (page ${hex4(page)}, usage ${hex4(usage)})`;
+    return USAGE_NAMES[`${page}:${usage}`] || `page ${hex4(page)}, usage ${hex4(usage)}`;
+  }
+  const query = (name) => (details && details.queries ? details.queries[name] : undefined);
+  function qv(entry, fmt) {
+    if (!entry) return { value: detailsError ? "unavailable" : "not read", missing: true };
+    if (!entry.ok) return { value: `unavailable (${entry.error})`, missing: true };
+    return { value: fmt(entry) };
+  }
+  const fmtStages = (d) => `${d.stages.map((s) => dpiText([s.x, s.y])).join(", ")} (active ${d.active})`;
+  const fmtLight = (l) => `${EFFECT_LABEL[l.effect] || l.effect}${(l.colours || []).length ? " " + l.colours.join(", ") : ""}`;
+  const rawHex = (e) => e.data_hex || "(no data)";
+
+  function valueRows() {
+    const live = (details && details.live_extra) || {};
+    return [
+      ["DPI", qv(query("dpi_stored"), (e) => dpiText([e.decoded.x, e.decoded.y])), qv(query("dpi_live"), (e) => dpiText([e.decoded.x, e.decoded.y]))],
+      ["DPI stages", qv(query("stages_stored"), (e) => fmtStages(e.decoded)), qv(query("stages_live"), (e) => fmtStages(e.decoded))],
+      ["Lighting", qv(query("effect_logo"), (e) => fmtLight(e.decoded)), qv(live.lighting_live, (e) => fmtLight(e.decoded))],
+      ["Brightness", qv(query("brightness_logo"), (e) => `${e.decoded.percent}%`), qv(live.brightness_live, (e) => `${e.decoded}%`)],
+    ];
+  }
+  function firmwareRows() {
+    return [
+      ["Firmware", qv(query("firmware_extended"), (e) => `${e.decoded.version} (extended query)`)],
+      ["Firmware, short form", qv(query("firmware"), (e) => `${e.decoded.version} (standard query)`)],
+      ["Device mode", qv(query("device_mode"), (e) => {
+        const b = parseInt((e.data_hex || "00").split(" ")[0], 16);
+        return `${MODE_NAMES[b] || "Unknown"} (${e.data_hex})`;
+      })],
+    ];
+  }
+  function usbRows() {
+    if (!details) return [["Status", { value: detailsError || "not read", missing: !!detailsError }]];
+    const s = details.selected_interface || {};
+    const all = details.interfaces || [];
+    const collections = all.map((i) => ({
+      text: `Interface ${i.interface_number ?? "?"}: ${usageName(i.usage_page, i.usage)}`,
+      used: i.path === s.path,
+    }));
+    const python = (details.python || "").split(" ")[0];
+    return [
+      ["Vendor and product ID", { value: `${hex4(s.vendor_id ?? 0x1532)} / ${hex4(s.product_id ?? profile().pid)}` }],
+      ["Manufacturer", { value: s.manufacturer_string || "(not reported)" }],
+      ["Product name", { value: s.product_string || "(not reported)" }],
+      ["Device release", { value: bcd(s.release_number) ? `${bcd(s.release_number)} (bcdDevice)` : "(not reported)" }],
+      ["USB serial string", { value: s.serial_number || "(empty)" }],
+      ["Settings interface", { value: `Interface ${s.interface_number ?? "?"}, ${usageName(s.usage_page, s.usage)}` }],
+      ["HID collections", { list: collections, value: collections.map((c) => c.text + (c.used ? " (used for settings)" : "")).join("; ") }],
+      ["HID path", { value: s.path || "(not reported)", mono: true }],
+      ["Software", { value: `hidapi ${details.hidapi_version || "version not reported"}, Python ${python || "?"}, ${details.platform || "OS not reported"}` }],
+    ];
+  }
+  function rawRows() {
+    return [
+      ["Lighting capabilities", qv(query("lighting_capabilities"), rawHex)],
+      ["Sensor capabilities", qv(query("sensor_capabilities"), rawHex)],
+      ["Sensor calibration", qv(query("sensor_calibration_state"), (e) => `${rawHex(e)} (flag ${e.decoded ? e.decoded.flag : "?"})`)],
+      ["Sensor data", qv(query("sensor_data"), rawHex)],
+      ["Saved lighting reply", qv(query("effect_logo"), (e) => e.decoded.raw_args_hex)],
+    ].map(([label, v]) => [label, Object.assign(v, { mono: !v.missing })]);
+  }
+
+  function fillList(id, rows) { fillDl($(id), rows); }
+  function fillDl(list, rows) {
+    list.textContent = "";
+    rows.forEach(([label, v]) => {
+      const dt = document.createElement("dt"); dt.textContent = label;
+      const dd = document.createElement("dd");
+      if (v.list) {
+        const ul = document.createElement("ul"); ul.className = "collections";
+        v.list.forEach((c) => {
+          const li = document.createElement("li"); li.textContent = c.text;
+          if (c.used) { const tag = document.createElement("span"); tag.className = "used"; tag.textContent = "  used for settings"; li.appendChild(tag); }
+          ul.appendChild(li);
+        });
+        dd.appendChild(ul);
+      } else {
+        dd.textContent = v.value;
+      }
+      if (v.missing) dd.className = "missing";
+      else if (v.mono) dd.className = "mono";
+      list.append(dt, dd);
+    });
+  }
+  // The G304's Info sections come from the helper, already grouped and labelled.
+  function gSections() {
+    if (!details || !Array.isArray(details.sections)) return [];
+    const out = details.sections.map((s) => ({
+      title: s.title, hint: s.hint,
+      rows: s.rows.map(([label, value, mono]) => [label, { value: String(value), mono, missing: value === "unavailable" }]),
+    }));
+    const errs = Object.entries(details.errors || {});
+    if (errs.length) out.push({ title: "Couldn't be read", rows: errs.map(([k, v]) => [k, { value: v, missing: true }]) });
+    return out;
+  }
+  function renderGSections() {
+    const box = $("g-sections");
+    box.textContent = "";
+    if (!isHidpp()) return;
+    const sections = gSections();
+    if (!sections.length) {
+      sections.push({ title: "Mouse and receiver", rows: [["Status", { value: detailsError ? `Couldn't read the details: ${detailsError}` : "Not read yet", missing: !!detailsError }]] });
+    }
+    sections.forEach((s) => {
+      const sec = Object.assign(document.createElement("section"), { className: "block" });
+      sec.appendChild(Object.assign(document.createElement("h2"), { textContent: s.title }));
+      if (s.hint) sec.appendChild(Object.assign(document.createElement("p"), { className: "hint", textContent: s.hint }));
+      const dl = Object.assign(document.createElement("dl"), { className: "info-list" });
+      fillDl(dl, s.rows);
+      sec.appendChild(dl);
+      box.appendChild(sec);
+    });
+  }
+  function renderDetails() {
+    renderGSections();
+    const table = $("vals");
+    table.textContent = "";
+    if (!details) {
+      const row = table.insertRow(); const cell = row.insertCell();
+      cell.textContent = detailsError ? `Couldn't read these values: ${detailsError}` : "Not read yet";
+      cell.className = detailsError ? "missing" : "empty";
+    } else {
+      const head = table.createTHead().insertRow();
+      ["Setting", "Saved", "Active now"].forEach((t) => { const th = document.createElement("th"); th.textContent = t; head.appendChild(th); });
+      const body = table.createTBody();
+      valueRows().forEach(([label, saved, active]) => {
+        const row = body.insertRow();
+        const th = document.createElement("th"); th.scope = "row"; th.textContent = label; row.appendChild(th);
+        const differs = !saved.missing && !active.missing && saved.value !== active.value;
+        [saved, active].forEach((v, i) => {
+          const td = row.insertCell(); td.textContent = v.value;
+          if (v.missing) td.className = "missing";
+          else if (differs && i === 1) td.className = "differs";
+        });
+      });
+    }
+    fillList("fw-list", firmwareRows());
+    fillList("usb-list", usbRows());
+    fillList("raw-list", rawRows());
+  }
+  // Text that differs per mouse: hints, specs, the preview's underglow and the dropdown.
+  function renderProfile() {
+    const p = profile();
+    const hidpp = p.family === "hidpp";
+    // Controls that exist for only one protocol family.
+    document.querySelectorAll("[data-family]").forEach((el) => { el.hidden = el.dataset.family !== p.family; });
+    // Controls that exist only on some mice (battery, lighting, zones, sniper).
+    document.querySelectorAll("[data-flag]").forEach((el) => { el.hidden = !p[el.dataset.flag]; });
+    document.body.classList.toggle("single-axis", hidpp);
+    $("light-title").textContent = p.lightTitle || "Lighting";
+    $("fx-spectrum-label").textContent = hidpp ? "Colour cycle" : "Spectrum";
+    (p.zoneNames || ["Primary", "Logo"]).forEach((n, i) => { $(`zone-${i}-label`).textContent = n; });
+    MIN_DPI = p.minDpi; MAX_DPI = p.maxDpi; STEP = p.step;
+    [dpiX, dpiY, dpiRange].forEach((el) => { el.min = MIN_DPI; el.max = MAX_DPI; el.step = STEP; });
+    if (hidpp) { dpiSplit.checked = false; $("dpi-y-row").hidden = true; }
+    // Don't leave a hidden option selected.
+    if (document.querySelector('input[name="poll"]:checked')?.hidden) setRadio("poll", 1000);
+    if (document.querySelector('input[name="effect"]:checked')?.hidden) setRadio("effect", "static");
+    // The G304 has no Lighting tab: its LED is a status light.
+    if (!p.lighting && $("tab-light").getAttribute("aria-selected") === "true") selectTab($("tab-perf"));
+    $("dpi-hint").textContent = p.dpiHint;
+    $("light-hint").textContent = p.lightHint;
+    $("stages-hint").textContent = p.stagesHint;
+    $("poll-hint").textContent = p.pollHint;
+    $("spec-hint").textContent = p.specHint;
+    $("persist-label").title = p.persistTitle;
+    $("unreadable-title").textContent = hidpp ? "Limits" : "Not readable from the mouse";
+    $("unreadable-hint").textContent = hidpp ? `What this page can't read or change on the ${p.short}:`
+      : `These exist on the ${p.short}, but no documented command reads them:`;
+    $("preview").classList.toggle("no-underglow", !p.underglow);
+    fillList("spec-list", p.specs.map(([k, v]) => [k, { value: v }]));
+    const ul = $("unreadable");
+    ul.textContent = "";
+    p.unreadable.forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+    $("device").value = device;
+    renderStages();
+    updateLightingRows();
+  }
+
+  async function loadDetails() {
+    try {
+      details = await api("GET", "/api/details");
+      detailsError = null;
+    } catch (e) {
+      details = null;
+      detailsError = e.message;
+    }
+    detailsStale = false;
+    renderDetails();
+  }
+
+  function infoText() {
+    const block = (title, rows) => {
+      const width = Math.max(...rows.map((r) => r[0].length));
+      return `${title}\n` + rows.map(([label, value]) => `  ${label.padEnd(width)} : ${value}`).join("\n");
+    };
+    const parts = [];
+    if (snap) parts.push(block(profile().name, infoRows().map((r) => [r.label, r.value])));
+    else parts.push(`${profile().name}: ${infoError || "settings not read"}`);
+    if (details && isHidpp()) {
+      gSections().forEach((s) => parts.push(block(s.title, s.rows.map(([l, v]) => [l, v.value]))));
+    } else if (details) {
+      parts.push(block("Saved and active values", valueRows().map(([l, s, a]) => [l, `saved ${s.value}; active ${a.value}`])));
+      parts.push(block("Firmware and mode", firmwareRows().map(([l, v]) => [l, v.value])));
+      parts.push(block("USB and HID", usbRows().map(([l, v]) => [l, v.value])));
+      parts.push(block("Capability and sensor replies (raw)", rawRows().map(([l, v]) => [l, v.value])));
+    } else if (detailsError) {
+      parts.push(`Extra details: unavailable (${detailsError})`);
+    }
+    parts.push(block("Published specifications", profile().specs));
+    return parts.join("\n\n");
+  }
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const area = Object.assign(document.createElement("textarea"), { value: text });
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed"; area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      area.remove();
+      return ok;
+    }
+  }
+  $("copy-info").addEventListener("click", async () => {
+    const text = infoText();
+    if (!text) { setStatus("Nothing to copy yet. Read the settings first.", "err"); return; }
+    const button = $("copy-info");
+    if (await copyText(text)) {
+      button.textContent = "Copied";
+      setStatus("All details copied to the clipboard.", "ok");
+      setTimeout(() => { button.textContent = "Copy all details"; }, 1600);
+    } else {
+      setStatus("The browser blocked clipboard access. Select the details and copy them by hand.", "err");
+    }
+  });
+
+  // ---------- reading everything ----------
+  function applySnapshot(data) {
+    snap = data;
+    infoError = null;
+    if (Array.isArray(data.dpi)) showDpiControls(data.dpi);
+    if (data.dpi_stages) showStages(data.dpi_stages);
+    if (data.polling_hz) setRadio("poll", data.polling_hz);
+    if (typeof data.brightness_percent === "number") { bright.value = data.brightness_percent; $("bright-out").textContent = data.brightness_percent + "%"; }
+    if (data.lighting) showLightingControls(data.lighting);
+    renderMat();
+    const missing = Object.keys(data.errors || {}).length;
+    return missing ? `Settings read. ${missing} field${missing > 1 ? "s" : ""} could not be read; see Info.` : "Settings read from the mouse.";
+  }
+  function readFailed(e) {
+    snap = null;
+    infoError = e.message;
+    renderMat();
+    throw e;
+  }
+  const readSettings = (label, request) => task(label, async () => {
+    let message;
+    try { message = applySnapshot(await request()); }
+    catch (e) { details = null; detailsError = e.message; renderDetails(); await refreshDevices(); return readFailed(e); }
+    await loadDetails();
+    await refreshDevices();
+    return detailsError ? `${message} Extra details couldn't be read: ${detailsError}` : message;
+  });
+  $("refresh").addEventListener("click", () => readSettings("Reading settings", () => api("GET", "/api/state")));
+  $("reconnect").addEventListener("click", () => readSettings("Reconnecting", () => api("POST", "/api/reconnect", {})));
+
+  // ---------- choosing the mouse ----------
+  function fillDevices(list) {
+    const select = $("device");
+    (list.devices || []).forEach((d) => {
+      const option = [...select.options].find((o) => o.value === d.key);
+      if (option) option.textContent = d.name + (d.present === false ? " (not plugged in)" : "");
+    });
+  }
+  async function refreshDevices() {
+    try { fillDevices(await api("GET", "/api/devices")); } catch { /* the status line already explains */ }
+  }
+  function switchTo(key) {
+    if (!PROFILES[key]) return;
+    readSettings(`Switching to ${PROFILES[key].name}`, () => {
+      snap = null; details = null; detailsError = null; infoError = null;
+      device = key;
+      store.set("cobra.device", key);
+      renderProfile(); renderMat(); renderDetails();
+      return api("POST", "/api/device", { device: key });
+    });
+  }
+  $("device").addEventListener("change", () => switchTo($("device").value));
+
+  // ---------- diagnostics ----------
+  $("save-diag").addEventListener("click", () => task("Collecting diagnostics", async () => {
+    const serial = $("diag-serial").checked ? "1" : "0";
+    const report = await api("GET", "/api/diagnostics?include_serial=" + serial);
+    const blob = new Blob([JSON.stringify(report, null, 2) + "\n"], { type: "application/json" });
+    const filename = `${device}-diagnostics.json`;
+    const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: filename });
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+    const queries = Object.values(report.queries || {});
+    const passed = queries.filter((q) => q.ok).length;
+    return report.connected
+      ? `Diagnostics saved as ${filename}: ${passed} of ${queries.length} queries succeeded.`
+      : `Diagnostics saved, but the mouse could not be opened: ${report.connection_error}`;
+  }));
+
+  // ---------- persist preference ----------
+  $("persist").checked = store.get("cobra.persist", "1") === "1";
+  $("persist").addEventListener("change", () => store.set("cobra.persist", $("persist").checked ? "1" : "0"));
+
+  // ---------- start ----------
+  renderProfile();
+  renderStages();
+  updateLightingRows();
+  renderMat();
+  // Start with the mouse chosen last time if it's plugged in, otherwise the
+  // helper's choice, otherwise whichever supported mouse is plugged in.
+  (async () => {
+    let list = null;
+    try { list = await api("GET", "/api/devices"); fillDevices(list); } catch { /* reported below */ }
+    const server = list ? list.selected : device;
+    const present = (k) => !!list && list.devices.some((d) => d.key === k && d.present !== false);
+    const firstPresent = list ? (list.devices.find((d) => d.present) || {}).key : null;
+    const want = [store.get("cobra.device", null), server, firstPresent].find((k) => k && PROFILES[k] && present(k)) || server;
+    if (want !== server) switchTo(want);
+    else readSettings("Reading settings", () => api("GET", "/api/state"));
+  })();
+})();
+</script>
+</body>
+</html>

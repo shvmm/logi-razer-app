@@ -1,3 +1,25 @@
+# Mouse Control
+
+A browser app for four mice, picked from a dropdown:
+
+- Razer Cobra wired
+- Razer DeathAdder V2 Mini
+- Logitech G304 LIGHTSPEED
+- Logitech G502 HERO
+
+On Windows 11 with Python 3.14, double-click **Start Cobra Control.bat**. See [README_WEB.md](README_WEB.md) for setup, what each mouse supports and how saving works.
+
+| File | Purpose |
+| --- | --- |
+| `cobra_web.py`, `cobra_web.html`, `Start Cobra Control.bat` | The web app: a local helper on 127.0.0.1 and its page |
+| `razer_cobra.py` | Razer Cobra and DeathAdder V2 Mini protocol, command line and desktop GUI (revision 2.2.0) |
+| `logitech_hidpp.py` | Logitech G304 and G502 HERO over HID++ 2.0, with a command line |
+| `test_razer_cobra.py`, `test_logitech_hidpp.py` | Tests; the Logitech tests use simulated mice |
+
+Revision 2.2.0 of `razer_cobra.py` is pinned to Python 3.14, because `hidapi` doesn't install on 3.15. It adds the DeathAdder V2 Mini (`--device da-v2-mini`). The notes below describe revision 2.1.1 and still apply to the Cobra.
+
+---
+
 **Razer Cobra wired controller, revision 2.1.1**
 
 This updates the supplied `razer_cobra.py` using the extracted DeathAdder V2 Mini 1.02.01 firmware, the wired Cobra routes in OpenRazer source, and the supplied Windows 11 Cobra diagnostic capture. The two firmware implementations are treated as related. All 14 diagnostic getters succeeded on the user's Cobra, including the extra firmware-derived queries.

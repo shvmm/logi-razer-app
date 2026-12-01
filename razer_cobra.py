@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""Razer Cobra wired controller (USB 1532:00A3), revision 2.1.1.
+"""Razer Cobra wired (USB 1532:00A3) and DeathAdder V2 Mini (1532:008C)
+controller, revision 2.2.0.
 
-Windows 11: py -3 -m pip install --upgrade hidapi
-            py -3 razer_cobra.py
-            py -3 razer_cobra.py diagnostics --output cobra-diagnostics.json
+Both mice speak the same configuration protocol: all 14 diagnostic getters
+below were confirmed on a DeathAdder V2 Mini 1.02.01 on 2026-12-01. Choose the
+mouse with --device (default: cobra).
+
+Pinned to Python 3.14: hidapi does not install on Python 3.15.
+
+Windows 11: py -3.14 -m pip install --upgrade hidapi
+            py -3.14 razer_cobra.py
+            py -3.14 razer_cobra.py diagnostics --output cobra-diagnostics.json
 
 Diagnostics use a fixed list of configuration queries; they do not change DPI,
 lighting, calibration, device mode, or firmware. HID SET_FEATURE carries query
@@ -17,16 +24,17 @@ getters were confirmed by a user's Cobra 1.00.04 capture on 2026-10-22. This
 confirms these read protocols, not identical firmware or physical setter behavior.
 
 Examples:
-  py -3 razer_cobra.py info
-  py -3 razer_cobra.py dpi 1600 1200
-  py -3 razer_cobra.py stages 400 800 1600x1200 3200 --active 2
-  py -3 razer_cobra.py poll 1000
-  py -3 razer_cobra.py light static ff8800
-  py -3 razer_cobra.py light breathing 00ffcc ff0066
-  py -3 razer_cobra.py light breathing             # random colours
-  py -3 razer_cobra.py light reactive ff8800 --speed 2
-  py -3 razer_cobra.py brightness 60
-  py -3 razer_cobra.py devices
+  py -3.14 razer_cobra.py info
+  py -3.14 razer_cobra.py dpi 1600 1200
+  py -3.14 razer_cobra.py stages 400 800 1600x1200 3200 --active 2
+  py -3.14 razer_cobra.py poll 1000
+  py -3.14 razer_cobra.py light static ff8800
+  py -3.14 razer_cobra.py light breathing 00ffcc ff0066
+  py -3.14 razer_cobra.py light breathing             # random colours
+  py -3.14 razer_cobra.py light reactive ff8800 --speed 2
+  py -3.14 razer_cobra.py brightness 60
+  py -3.14 razer_cobra.py devices
+  py -3.14 razer_cobra.py --device da-v2-mini info
 
 Lighting defaults to zone 04 (logo/RGB), the zone exposed for the wired Cobra
 by OpenRazer. --led scroll/all is an explicit hardware experiment. Wave remains
@@ -51,8 +59,14 @@ import tempfile
 import threading
 import time
 
-VERSION = "2.1.1"
-VID, PID_COBRA = 0x1532, 0x00A3
+VERSION = "2.2.0"
+VID, PID_COBRA, PID_DA_V2_MINI = 0x1532, 0x00A3, 0x008C
+# Mice this controller can open. They share one protocol; only the USB product ID differs.
+DEVICES = {
+    "cobra": {"name": "Razer Cobra wired", "pid": PID_COBRA},
+    "da-v2-mini": {"name": "Razer DeathAdder V2 Mini", "pid": PID_DA_V2_MINI},
+}
+DEFAULT_DEVICE = "cobra"
 TRANSACTION_ID = 0xFF
 REPORT_LEN = 90
 VARSTORE, NOSTORE = 1, 0
@@ -86,6 +100,18 @@ class CommandError(DeviceError):
 
 class BusyError(CommandError):
     pass
+
+
+def device_spec(key):
+    """Return the DEVICES entry for a device key, or raise ValueError."""
+    try:
+        return DEVICES[key]
+    except (KeyError, TypeError):
+        raise ValueError(f"Unknown mouse {key!r}. Choose one of: {', '.join(DEVICES)}") from None
+
+
+def usb_id(key):
+    return f"{VID:04X}:{device_spec(key)['pid']:04X}"
 
 
 def _byte(value, name):
@@ -170,7 +196,10 @@ def interface_info(info, include_serial=False):
 class HidTransport:
     """Serialised HID feature transactions, with one write and bounded read polling."""
     def __init__(self, *, trace=None, delay_ms=20, timeout_ms=500, path=None,
-                 transaction_id=None, connect=True, hid_module=None):
+                 transaction_id=None, connect=True, hid_module=None, device=DEFAULT_DEVICE):
+        self.device = device or DEFAULT_DEVICE
+        spec = device_spec(self.device)
+        self.product_id, self.device_name = spec["pid"], spec["name"]
         self.dev = None
         self.interfaces, self.probe_errors, self.selected = [], [], None
         self.trace = trace or TraceRecorder()
@@ -184,14 +213,14 @@ class HidTransport:
             try:
                 import hid
             except ImportError as exc:
-                raise DeviceError("Install the dependency: py -3 -m pip install hidapi") from exc
+                raise DeviceError("Install the dependency: py -3.14 -m pip install hidapi") from exc
             hid_module = hid
         self.hid = hid_module
         if connect:
             self.connect()
 
     def _candidates(self):
-        self.interfaces = list(self.hid.enumerate(VID, PID_COBRA))
+        self.interfaces = list(self.hid.enumerate(VID, self.product_id))
         infos = self.interfaces
         if self.path:
             infos = [i for i in infos if interface_info(i)["path"] == self.path]
@@ -240,7 +269,8 @@ class HidTransport:
             self.close()
             infos = self._candidates()
             if not infos:
-                raise DeviceError("Razer Cobra wired (1532:00A3) not found on the selected HID path.")
+                raise DeviceError(f"{self.device_name} ({usb_id(self.device)}) not found"
+                                  f"{' on the selected HID path' if self.path else ''}. Is it plugged in?")
             for info in infos:
                 dev = None
                 try:
@@ -262,7 +292,7 @@ class HidTransport:
                             dev.close()
                         except OSError:
                             pass
-            raise DeviceError("Found the Cobra, but no HID collection answered a valid configuration "
+            raise DeviceError(f"Found the {self.device_name}, but no HID collection answered a valid configuration "
                               "query. " + "; ".join(self.probe_errors[-3:]))
 
     def exchange(self, report):
@@ -362,9 +392,15 @@ def decode_effect(response):
 
 
 class Cobra:
-    def __init__(self, transport=None, *, transaction_id=None, **transport_options):
-        self.t = transport if transport is not None else HidTransport(
-            transaction_id=transaction_id, **transport_options)
+    """Controller for any mouse in DEVICES (the name is kept for compatibility)."""
+
+    def __init__(self, transport=None, *, transaction_id=None, device=None, **transport_options):
+        if transport is None:
+            transport = HidTransport(transaction_id=transaction_id,
+                                     device=device or DEFAULT_DEVICE, **transport_options)
+        self.t = transport
+        self.device = getattr(transport, "device", None) or device or DEFAULT_DEVICE
+        device_spec(self.device)
         self.transaction_id = transaction_id
 
     def close(self):
@@ -553,7 +589,8 @@ class Cobra:
                           transaction_id=transaction_id)
 
     def snapshot(self, *, include_serial=True):
-        result = {"device": "Razer Cobra wired", "usb_id": "1532:00A3", "errors": {}}
+        result = {"device": device_spec(self.device)["name"], "device_key": self.device,
+                  "usb_id": usb_id(self.device), "errors": {}}
         getters = {"firmware": self.firmware, "dpi": self.get_dpi,
                    "polling_hz": self.get_poll, "dpi_stages": self.get_stage_details,
                    "brightness_percent": self.get_brightness, "lighting": self.get_effect}
@@ -599,11 +636,13 @@ def collect_diagnostics(*, include_serial=False, transport=None, **transport_opt
     try:
         if t is None:
             t = HidTransport(trace=trace, connect=False, **transport_options)
+        key = getattr(t, "device", None) or transport_options.get("device") or DEFAULT_DEVICE
+        result["device"] = {"key": key, "name": device_spec(key)["name"], "usb_id": usb_id(key)}
         if isinstance(t, HidTransport):
             t.connect()
         result["connected"] = True
         result["selected_interface"] = interface_info(getattr(t, "selected", None) or {}, include_serial)
-        mouse = Cobra(t, transaction_id=transport_options.get("transaction_id"))
+        mouse = Cobra(t, transaction_id=transport_options.get("transaction_id"), device=key)
         queries = list(DIAGNOSTIC_QUERIES)
         if include_serial:
             queries.append(("serial", 0, 0x82, b"", 22, 22, "Cobra driver"))
@@ -670,8 +709,10 @@ def _hex_byte(value):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(description="Razer Cobra wired controller")
+    p = argparse.ArgumentParser(description="Razer Cobra wired / DeathAdder V2 Mini controller")
     p.add_argument("--version", action="version", version=VERSION)
+    p.add_argument("--device", choices=list(DEVICES), default=DEFAULT_DEVICE,
+                   help=f"Which mouse to control (default: {DEFAULT_DEVICE})")
     p.add_argument("--delay-ms", type=int, default=20, help="Delay before reading a response (default: 20)")
     p.add_argument("--timeout-ms", type=int, default=500, help="Response polling budget (default: 500)")
     p.add_argument("--path", help="Use one exact HID path shown by devices/diagnostics")
@@ -712,7 +753,8 @@ def build_parser():
 
 def transport_options(args):
     return dict(delay_ms=args.delay_ms, timeout_ms=args.timeout_ms,
-                path=args.path, transaction_id=args.transaction_id)
+                path=args.path, transaction_id=args.transaction_id,
+                device=getattr(args, "device", DEFAULT_DEVICE))
 
 
 def apply_lighting(mouse, effect, colors=(), *, speed=2, direction=1, led="logo", persist=True):
@@ -736,9 +778,10 @@ def apply_lighting(mouse, effect, colors=(), *, speed=2, direction=1, led="logo"
 
 
 def format_snapshot(data):
-    lines = ["Device: Razer Cobra wired (1532:00A3)"]
+    lines = [f"Device: {data.get('device', DEVICES[DEFAULT_DEVICE]['name'])} "
+             f"({data.get('usb_id', usb_id(DEFAULT_DEVICE))})"]
     for name, value in data.items():
-        if name in ("errors", "device", "usb_id"):
+        if name in ("errors", "device", "device_key", "usb_id"):
             continue
         lines.append(f"{name}: {json.dumps(value) if isinstance(value, (list, tuple, dict)) else value}")
     lines.extend(f"{name}: unavailable ({error})" for name, error in data["errors"].items())
@@ -803,7 +846,7 @@ def run_gui(args):
     from tkinter import colorchooser, filedialog, ttk
 
     root = tk.Tk()
-    root.title(f"Razer Cobra Control {VERSION}")
+    root.title(f"{device_spec(args.device)['name']} Control {VERSION}")
     root.geometry("550x670")
     root.minsize(500, 620)
     style = ttk.Style(root)
@@ -1072,8 +1115,8 @@ def run_gui(args):
     button(info, "Read current settings", refresh, row=1, column=0, sticky="w", pady=8)
 
     def save_diagnostics():
-        path = filedialog.asksaveasfilename(parent=root, title="Save Cobra diagnostics",
-                                           initialfile="cobra-diagnostics.json",
+        path = filedialog.asksaveasfilename(parent=root, title="Save mouse diagnostics",
+                                           initialfile=f"{args.device}-diagnostics.json",
                                            defaultextension=".json", filetypes=[("JSON", "*.json")])
         if not path:
             return
@@ -1120,9 +1163,17 @@ def run_gui(args):
     return 0
 
 
+PINNED_PYTHON = (3, 14)   # hidapi does not install on Python 3.15
+
+
 def main():
     parser = build_parser()
     args = parser.parse_args()
+    if sys.version_info[:2] != PINNED_PYTHON:
+        print("Error: this controller is pinned to Python 3.14 because hidapi doesn't install "
+              f"on Python 3.15. This is Python {platform.python_version()}. "
+              "Run it with: py -3.14 razer_cobra.py", file=sys.stderr)
+        return 1
     try:
         return run_gui(args) if args.cmd in (None, "gui") else run_cli(args)
     except (DeviceError, ValueError, OSError) as exc:
@@ -1132,3 +1183,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
