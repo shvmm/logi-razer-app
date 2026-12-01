@@ -15,6 +15,7 @@ On Windows 11 with Python 3.14, double-click **Start Cobra Control.bat**. See [R
 | `razer_cobra.py` | Razer Cobra and DeathAdder V2 Mini protocol, command line and desktop GUI (revision 2.2.0) |
 | `logitech_hidpp.py` | Logitech G304 and G502 HERO over HID++ 2.0, with a command line |
 | `test_razer_cobra.py`, `test_logitech_hidpp.py` | Tests; the Logitech tests use simulated mice |
+| `g304-backups/`, `g502-backups/` | Onboard-profile backups saved before each write; the oldest file in each folder is that mouse's original profile |
 
 Revision 2.2.0 of `razer_cobra.py` is pinned to Python 3.14, because `hidapi` doesn't install on 3.15. It adds the DeathAdder V2 Mini (`--device da-v2-mini`). The notes below describe revision 2.1.1 and still apply to the Cobra.
 

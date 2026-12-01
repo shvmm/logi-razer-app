@@ -1281,8 +1281,7 @@ class LogitechMouse:
 # --------------------------------------------------------------------------
 # Simulated mice for --demo and the tests (values captured from a real G304,
 # firmware RQM 68.00 build 0011, and a real G502 HERO, firmware U1 27.03
-# build 0010, on 2026-12-01; serial numbers and unit IDs replaced with
-# made-up values)
+# build 0010, on 2026-12-01)
 # --------------------------------------------------------------------------
 def build_profile(size, rate, default, shift, stages, buttons, alt=(), leds=(), name=None, crc=True):
     d = bytearray(b"\xff" * size)
@@ -1329,7 +1328,7 @@ def _demo_data(device):
                          0x8090, 0x00C2, 0x1802, 0x1803, 0x1806, 0x1811, 0x1805, 0x1830, 0x1890, 0x1DF3,
                          0x1E00, 0x1EB0, 0x1861, 0x18B1, 0x1E22, 0x1801, 0x2201],
             "versions": {0x0003: 2, 0x8070: 6, 0x8090: 1, 0x2201: 1},
-            "fw": ["025e6f7a8b0004407400000000010000", "01424f54690000110040749ef475cb00",
+            "fw": ["021ae08fc70004407400000000010000", "01424f54690000110040749ef475cb00",
                    "0052514d680000110140749ef475cb00"],
             "name": b"G304 Lightspeed Wireless Gaming Mouse", "index": 1, "pid": 0xC53F, "release": 0x4401,
             "product": "USB Receiver", "onboard": "0103010101060600ff0a02", "size": 255,
@@ -1357,7 +1356,7 @@ def _demo_data(device):
         "features": [0x0000, 0x0001, 0x8070, 0x0003, 0x0005, 0x1300, 0x18A1, 0x1E00, 0x1E22, 0x1EB0,
                      0x2201, 0x8060, 0x8100, 0x8110, 0x00C2, 0x1801, 0x1802, 0x1806, 0x18B1],
         "versions": {0x0003: 2, 0x8070: 3, 0x2201: 1, 0x1806: 5},
-        "fw": ["021357246800 08c08b000000000000".replace(" ", ""), "00553120270300100 1c08b0000000000".replace(" ", ""),
+        "fw": ["023238471000 08c08b000000000000".replace(" ", ""), "00553120270300100 1c08b0000000000".replace(" ", ""),
                "01424f54810000020 0aae60000000000".replace(" ", "")],
         "name": b"G502 HERO Gaming Mouse", "index": 0xFF, "pid": 0xC08B, "release": 0x2703,
         "product": "G502 HERO Gaming Mouse", "onboard": "0102010505 0b10 0100 0a01".replace(" ", ""), "size": 256,
@@ -1508,8 +1507,8 @@ class DemoDevice:
             sub, reg, p = r[2], r[3], r[4]
             table = {(0x00, 0): "000100", (0x02, 0): "000100", (0xF1, 1): "014401", (0xF1, 2): "020005",
                      (0xF1, 4): "040002", (0xF1, 3): "03aade",
-                     (0xB5, 0x03): "039c8d7e6f08010d", (0xB5, 0x20): "200d0840740d0002b3",
-                     (0xB5, 0x30): "301a2b3c4d0e00200001", (0xB5, 0x40): "400447333034"}
+                     (0xB5, 0x03): "03d6f991c208010d", (0xB5, 0x20): "200d0840740d0002b3",
+                     (0xB5, 0x30): "3076fe01fe0e00200001", (0xB5, 0x40): "400447333034"}
             data = table.get((reg, p if reg in (0xF1, 0xB5) else 0))
             reply = (bytes([0x11 if sub == 0x83 else 0x10, RECEIVER, sub, reg]) + bytes.fromhex(data)
                      if data else bytes([0x10, RECEIVER, 0x8F, sub, reg, 3, 0]))

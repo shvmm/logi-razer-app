@@ -185,12 +185,12 @@ class G502(unittest.TestCase):
 class Diagnostics(unittest.TestCase):
     def test_serials_hidden_unless_asked(self):
         hidden = json.dumps(lg.collect_diagnostics(False, lg.DemoDevice("g304")))
-        for secret in ("1A2B3C4D", "1a 2b 3c 4d", "5E6F7A8B", "5e 6f 7a 8b", "9c 8d 7e 6f"):
+        for secret in ("76FE01FE", "76 fe 01 fe", "1AE08FC7", "1a e0 8f c7", "d6 f9 91 c2"):
             self.assertNotIn(secret, hidden)
         shown = lg.collect_diagnostics(True, lg.DemoDevice("g304"))
         self.assertTrue(shown["connected"])
         self.assertTrue(all(q["ok"] for q in shown["queries"].values()))
-        self.assertEqual(shown["queries"]["serial"]["decoded"], "1A2B3C4D")
+        self.assertEqual(shown["queries"]["serial"]["decoded"], "76FE01FE")
 
 
 class WebHelper(unittest.TestCase):
